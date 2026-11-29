@@ -1,0 +1,35 @@
+{
+  "name": "CommercialCatalogRevision",
+  "type": "object",
+  "description": "Append-only unpublished TRP commercial price drafts. Never entitlement authority.",
+  "properties": {
+    "catalog_version": {
+      "type": "string"
+    },
+    "actor_id": {
+      "type": "string"
+    },
+    "parent_revision_id": {
+      "type": "string"
+    },
+    "prices": {
+      "type": "object"
+    },
+    "saved_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "catalog_version",
+    "actor_id",
+    "prices",
+    "saved_at"
+  ],
+  "rls": {
+    "create": false,
+    "read": false,
+    "update": false,
+    "delete": false
+  }
+}

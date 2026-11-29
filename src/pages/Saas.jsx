@@ -1,3 +1,5 @@
+import { TRP_PLANS, annualPrice } from '@/config/trpCommercialCatalog';
+import { commercialCopy } from '@/config/trpCommercialCopy';
 import AdConfiguration from '@/components/advertising/AdConfiguration';
 import AdPlacementPreview from '@/components/advertising/AdPlacementPreview';
 import { useI18n } from '@/i18n';
@@ -921,18 +923,18 @@ function SaasContent() {
             <h2 className="text-2xl font-semibold tracking-tight text-slate-950">{t('saas.commercial','Comercial y planes')}</h2>
             <p className="text-sm text-slate-600 mt-1">{t('saas.commercialOfferDesc','Oferta comercial de TRP. La configuración contractual de cada organización se administra desde esta consola.')}</p>
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            {[
-              { name: 'Core', monthly: t('saas.consult','Consultar'), annual: t('saas.pricePending','Precio público pendiente'), note: t('saas.coreNote','Workflow operativo esencial completo · sin caps artificiales de órdenes') },
-              { name: 'Business', monthly: t('saas.consult','Consultar'), annual: t('saas.pricePending','Precio público pendiente'), note: t('saas.businessNote','Más profundidad, escala, analítica operativa, calidad y productividad · entitlement técnico: advanced') },
-              { name: 'Enterprise', monthly: t('saas.custom','A medida'), annual: t('saas.annualContract','Contrato anual'), note: t('saas.enterpriseNote','Gobernanza, custodia de activos, onboarding/offboarding y evidencia operativa') },
-            ].map(plan => (
-              <Card key={plan.name} className="border border-slate-200 shadow-sm bg-white">
+          <p className="text-sm text-slate-600">{commercialCopy.es.note} Catálogo de referencia, separado de las licencias vigentes.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            {TRP_PLANS.map((plan,i) => (
+              <Card key={plan.id} className="border border-slate-200 shadow-sm bg-white">
                 <CardHeader><CardTitle className="text-lg">TRP {plan.name}</CardTitle></CardHeader>
                 <CardContent>
-                  <div className="flex items-end gap-2 mb-2"><span className="text-3xl font-semibold text-slate-950">{plan.monthly}</span>{plan.monthly.startsWith('$') && <span className="text-sm text-slate-500 mb-1">{t('saas.perMonth','/mes')}</span>}</div>
-                  <p className="text-sm font-medium text-teal-800 mb-3">{plan.annual}{plan.annual.startsWith('$') && ` ${t('saas.perYear','/ año')}`}</p>
-                  <p className="text-sm text-slate-600">{plan.note}</p>
+                  <div className="text-2xl font-semibold text-slate-950">{plan.startingAt ? 'Desde ' : ''}₡{plan.crc.toLocaleString('es-CR')} /mes</div>
+                  <p className="text-sm text-slate-600">US${plan.usd} /mes · ₡{annualPrice(plan,'crc').toLocaleString('es-CR')} /año</p>
+                  <p className="mt-3 text-sm font-medium">{plan.users} usuarios · {plan.branches} sucursales</p>
+                  <p className="text-xs text-slate-600">{plan.newOrdersMonthly === null ? commercialCopy.es.unlimited : plan.newOrdersMonthly+' '+commercialCopy.es.orders}</p>
+                  <p className="mt-2 text-xs text-slate-600">{plan.adsEligible ? commercialCopy.es.ads : commercialCopy.es.noads}</p>
+                  <p className="mt-3 text-sm">{commercialCopy.es.descs[i]}</p>
                 </CardContent>
               </Card>
             ))}

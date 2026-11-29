@@ -247,6 +247,11 @@ Deno.serve(async (req) => {
     diagnosticStage = 'REQUEST_BODY';
     const body = await req.json().catch(() => ({}));
     const action = body.action || 'context';
+    let authoritySnapshot;
+    const hasPlatformAuthority = async () => {
+      authoritySnapshot ??= await resolveIdentitySnapshot(base44, user);
+      return authoritySnapshot?.ok === true && authoritySnapshot.isSuperAdmin === true;
+    };
     diagnosticStage = 'ACTION_DISPATCH';
 
     if (action === 'getPublicSiteConfig') {
@@ -255,7 +260,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'adminSetPublicSiteConfig') {
-      if (!isCanonicalSuperAdmin(user)) return jsonError('Acceso denegado', 403, 'SUPERADMIN_REQUIRED');
+      if (!(await hasPlatformAuthority())) return jsonError('Acceso denegado', 403, 'SUPERADMIN_REQUIRED');
       const contactEmail = clean(body.contact_email, 320);
       const rows = await base44.asServiceRole.entities.PublicSiteConfig.filter({ config_key: 'main' }, '-created_date', 1);
       const data = { config_key: 'main', contact_email: contactEmail, updated_by: user.id, updated_at: new Date().toISOString() };
@@ -273,7 +278,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'switchOrganization') {
-      if (isCanonicalSuperAdmin(user)) {
+      if ((await hasPlatformAuthority())) {
         return jsonError('Superadmin debe usar impersonacion autorizada', 403, 'IMPERSONATION_REQUIRED');
       }
       const authorization = await resolveAuthorizedContext(base44, user, {
@@ -292,7 +297,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'acceptInvitation') {
-      if (isCanonicalSuperAdmin(user)) return jsonError('Superadmin no acepta membresias de tenant', 403);
+      if ((await hasPlatformAuthority())) return jsonError('Superadmin no acepta membresias de tenant', 403);
       const identity = await resolveIdentitySnapshot(base44, user);
       const invitationId = clean(body.invitation_id, 160);
       const invitation = identity.pendingInvitations.find(candidate =>
@@ -321,7 +326,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'bootstrapOrganization') {
-      if (isCanonicalSuperAdmin(user)) return jsonError('Superadmin debe usar adminCreateOrganization', 403);
+      if ((await hasPlatformAuthority())) return jsonError('Superadmin debe usar adminCreateOrganization', 403);
       const identity = await resolveIdentitySnapshot(base44, user);
       if (identity.activeMemberships.length > 0 || identity.pendingInvitations.length > 0) {
         return jsonError('La cuenta ya tiene una membresia o invitacion', 409, 'MEMBERSHIP_ALREADY_EXISTS');
@@ -374,7 +379,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'configureControlledPilot') {
-      if (!isCanonicalSuperAdmin(user)) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
+      if (!(await hasPlatformAuthority())) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
       const internalUser = await loadBackendUser(base44, user.id);
       if (getUserDataField(internalUser || user, 'impersonating_org_id')) {
         return jsonError('Finaliza la impersonacion antes de configurar el piloto', 409, 'CONTROLLED_PILOT_IMPERSONATION_ACTIVE');
@@ -444,7 +449,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'startImpersonation') {
-      if (!isCanonicalSuperAdmin(user)) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
+      if (!(await hasPlatformAuthority())) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
       const organizationId = clean(body.organization_id, 160);
       const [organization] = await base44.asServiceRole.entities.Organization.filter({ id: organizationId }, '-created_date', 1);
       if (!organization) return jsonError('Organizacion no encontrada', 404);
@@ -488,7 +493,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'endImpersonation') {
-      if (!isCanonicalSuperAdmin(user)) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
+      if (!(await hasPlatformAuthority())) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
       const internalUser = await loadBackendUser(base44, user.id);
       const authoritativeUser = internalUser || user;
       const organizationId = getUserDataField(authoritativeUser, 'impersonating_org_id');
@@ -562,7 +567,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'adminListAccounts' || action === 'adminListBranches') {
-      if (!isCanonicalSuperAdmin(user)) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
+      if (!(await hasPlatformAuthority())) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
       const organizationId = clean(body.organization_id, 160);
       if (!organizationId) return jsonError('Organizacion requerida', 400, 'ORGANIZATION_REQUIRED');
       const [organization] = await base44.asServiceRole.entities.Organization.filter({ id: organizationId }, '-created_date', 1);
@@ -576,7 +581,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'adminOverview') {
-      if (!isCanonicalSuperAdmin(user)) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
+      if (!(await hasPlatformAuthority())) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
       const [organizations, accounts, auditLogs] = await Promise.all([
         base44.asServiceRole.entities.Organization.list('-created_date', 500),
         base44.asServiceRole.entities.UserAccount.list('-created_date', 2000),
@@ -595,7 +600,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'adminSetEntitlement') {
-      if (!isCanonicalSuperAdmin(user)) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
+      if (!(await hasPlatformAuthority())) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
       const organizationId = clean(body.organization_id, 160);
       const [organization] = await base44.asServiceRole.entities.Organization.filter({ id: organizationId }, '-created_date', 1);
       if (!organization) return jsonError('Organizacion no encontrada', 404, 'ORGANIZATION_NOT_FOUND');
@@ -647,7 +652,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'adminSetCommercialLifecycle') {
-      if (!isCanonicalSuperAdmin(user)) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
+      if (!(await hasPlatformAuthority())) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
       const organizationId = clean(body.organization_id, 160);
       const [organization] = await base44.asServiceRole.entities.Organization.filter({ id: organizationId }, '-created_date', 1);
       if (!organization) return jsonError('Organizacion no encontrada', 404, 'ORGANIZATION_NOT_FOUND');
@@ -674,7 +679,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'adminActivateLicense') {
-      if (!isCanonicalSuperAdmin(user)) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
+      if (!(await hasPlatformAuthority())) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
       const organizationId = clean(body.organization_id, 160);
       const [organization] = await base44.asServiceRole.entities.Organization.filter({ id: organizationId }, '-created_date', 1);
       if (!organization) return jsonError('Organizacion no encontrada', 404, 'ORGANIZATION_NOT_FOUND');
@@ -693,7 +698,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'adminUpdateOrganization') {
-      if (!isCanonicalSuperAdmin(user)) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
+      if (!(await hasPlatformAuthority())) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
       const organizationId = clean(body.organization_id, 160);
       const [organization] = await base44.asServiceRole.entities.Organization.filter({ id: organizationId }, '-created_date', 1);
       if (!organization) return jsonError('Organizacion no encontrada', 404);
@@ -728,7 +733,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'adminCreateOrganization') {
-      if (!isCanonicalSuperAdmin(user)) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
+      if (!(await hasPlatformAuthority())) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
       if (Deno.env.get("TRP_EXTERNAL_EFFECTS_MODE") !== "PRODUCTION") return jsonError("Creacion con invitacion externa deshabilitada",409,"EXTERNAL_EFFECTS_DISABLED");
       const input = body.organization || {};
       const adminEmail = clean(body.admin_email, 254).toLowerCase();

@@ -165,6 +165,14 @@ pass('sovereign authority requires native admin plus the explicit platform marke
   assert.equal(audits.length, 0);
 
   sessionUserId = 'admin-1';
+  accounts.push({id:'stale-admin-membership',user_id:'admin-1',user_email:'admin@example.com',organization_id:'org-a',role:'ORG_ADMIN',status:'active'});
+  for (const action of ['adminOverview','adminListAccounts','adminListBranches','adminSetEntitlement','adminActivateLicense','adminSetCommercialLifecycle','adminUpdateOrganization','adminCreateOrganization','configureControlledPilot','adminSetPublicSiteConfig','startImpersonation','endImpersonation']) {
+    const rejected = await invoke({action,organization_id:'org-b'});
+    assert.equal(rejected.status,403,action);
+  }
+  assert.equal(audits.length,0);
+  accounts.pop();
+  pass('all 12 platform operations reject active tenant membership with stale admin marker');
   const started = await invoke({ action: 'startImpersonation', organization_id: 'org-b', correlation_id: 'corr-start' });
   assert.equal(started.status, 200);
   assert.equal(users[0].impersonating_org_id, 'org-b');

@@ -20,7 +20,7 @@ export default function CommercialCatalogEditor({userId}){
   const prices=Object.fromEntries(TRP_PLANS.map(p=>[p.id,Object.fromEntries(['crc','usd'].map(c=>[c,values[p.id][c]===''?null:Number(values[p.id][c])]))]));
   if(TRP_PLANS.some(p=>['crc','usd'].some(c=>!Number.isSafeInteger(prices[p.id][c])||(p.id==='free'?prices[p.id][c]!==0:prices[p.id][c]<=0)))){setMessage('Revisa los importes enteros. Free debe permanecer gratuito.');return}
   lock.current=true;setBusy(true);setMessage('');
-  try{const result=await invoke('saveDraft',{parent_revision_id:parent,prices});if(!result.revision?.id)throw new Error();setParent(result.revision.id);setDraft(null);const next=await q.refetch();setMessage(next.isError?'Borrador registrado; consulta pendiente.':'Borrador registrado. Selecciónalo en el historial para continuar.');}
+  try{const result=await invoke('saveDraft',{parent_revision_id:parent,prices});if(!result.revision?.id)throw new Error();setParent(result.revision.id);setDraft(structuredClone(result.revision.prices));const next=await q.refetch();setMessage(next.isError?'Borrador registrado; consulta pendiente.':'Borrador registrado. Selecciónalo en el historial para continuar.');}
   catch{setMessage('Guardado no confirmado. Consulta el historial antes de repetir.');}
   finally{lock.current=false;setBusy(false);}
  };

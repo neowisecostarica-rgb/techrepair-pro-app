@@ -116,4 +116,3 @@ export function isKnownCapability(capability) {
 export function isKnownTenantRole(role) {
   return Boolean(normalizeTenantRole(role));
 }
-

@@ -1,8 +1,8 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.48';
 import { resolveAuthorizedContext } from './_shared/userAuthorization.ts';
 
-// P0-04: Atomic cotizacion send — consolidates OT transition + cotizacion update
-// into a single sovereign command. Replaces fragmented frontend two-call flow.
+// P0-04: scoped quote command. OT transition and quote update are separate writes;
+// durable atomicity/recovery remains a release gate.
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
@@ -10,13 +10,14 @@ Deno.serve(async (req) => {
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
     const authorization = await resolveAuthorizedContext(base44, user, {
-      allowedRoles: ['ORG_ADMIN', 'BRANCH_ADMIN', 'SALES', 'TECHNICIAN'],
+      allowedRoles: ['ORG_ADMIN', 'BRANCH_ADMIN', 'SALES'],
     });
     if (!authorization.ok) {
       return Response.json({ error: authorization.error }, { status: authorization.status });
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return Response.json({ error: 'Solicitud inválida', code: 'QUOTE_INVALID_REQUEST' }, { status: 400 });
     const { cotizacion_id, canal_envio = 'link', action = 'SEND', motivo = null } = body;
 
     if (!cotizacion_id) {
@@ -27,11 +28,31 @@ Deno.serve(async (req) => {
     const cotizaciones = await base44.asServiceRole.entities.Cotizacion.filter({
       id: cotizacion_id,
       organization_id: authorization.organizationId,
-    });
+    }, '-created_date', 2);
     if (!cotizaciones || cotizaciones.length === 0) {
       return Response.json({ error: 'Cotización no encontrada' }, { status: 404 });
     }
+    if (cotizaciones.length !== 1) return Response.json({ error: 'Cotización ambigua', code: 'QUOTE_AMBIGUOUS' }, { status: 409 });
     const cotizacion = cotizaciones[0];
+    // Never use service-role access to bypass the caller's canonical branch.
+    const quoteBranch = cotizacion.branch_id;
+    if (!quoteBranch || ((authorization.role !== 'ORG_ADMIN' || authorization.pilotMode) && quoteBranch !== authorization.branchId)) {
+      return Response.json({ error: 'Sucursal de cotización no autorizada', code: 'QUOTE_BRANCH_DENIED' }, { status: 403 });
+    }
+    const branches = await base44.asServiceRole.entities.Branch.filter({
+      id: quoteBranch, organization_id: authorization.organizationId, active: true,
+    }, '-created_date', 2);
+    if (branches?.length !== 1) return Response.json({ error: 'Sucursal de cotización inválida', code: 'QUOTE_BRANCH_INVALID' }, { status: 403 });
+
+    let linkedOrder = null;
+    if (cotizacion.orden_trabajo_id) {
+      const orders = await base44.asServiceRole.entities.OrdenTrabajo.filter({
+        id: cotizacion.orden_trabajo_id, organization_id: authorization.organizationId, branch_id: quoteBranch,
+      }, '-created_date', 2);
+      if (orders?.length !== 1) return Response.json({ error: 'Orden vinculada no autorizada', code: 'QUOTE_ORDER_SCOPE_INVALID' }, { status: 409 });
+      linkedOrder = orders[0];
+    }
+
 
     // Internal discount approval is a separate sovereign decision from sending.
     // Only ORG_ADMIN may approve/reject; the quote must still be a draft requiring approval.
@@ -87,20 +108,16 @@ Deno.serve(async (req) => {
     // Order matters: OT transition before cotizacion update so a failure leaves
     // the cotizacion in borrador (safe retry) instead of enviada without OT (inconsistent).
     if (cotizacion.orden_trabajo_id) {
-      const ots = await base44.asServiceRole.entities.OrdenTrabajo.filter({
-        id: cotizacion.orden_trabajo_id,
-        organization_id: authorization.organizationId,
-      });
-      if (ots && ots.length > 0 && ots[0].estado === 'DIAGNOSTICADA') {
+      if (linkedOrder?.estado === 'DIAGNOSTICADA') {
         const transitionResponse = await base44.functions.invoke('transitionWorkOrderStatus', {
           orden_trabajo_id: cotizacion.orden_trabajo_id,
           newStatus: 'COTIZADA',
           observacion: `Cotización ${cotizacion.id} enviada al cliente`,
         });
         const transitionData = transitionResponse?.data;
-        if (transitionData?.error) {
+        if (transitionData?.success !== true) {
           return Response.json({
-            error: `No se pudo transicionar la OT: ${transitionData.error}`,
+            error: `No se pudo transicionar la OT: ${transitionData?.error || 'respuesta no confirmada'}`,
             code: 'OT_TRANSITION_FAILED',
           }, { status: 500 });
         }
@@ -129,6 +146,6 @@ Deno.serve(async (req) => {
     return Response.json({ success: true, cotizacion: updated });
   } catch (error) {
     console.error('[approveCotizacion]', error?.message || error);
-    return Response.json({ error: error.message }, { status: 500 });
+    return Response.json({ error: 'No se pudo completar la operación de cotización', code: 'QUOTE_COMMAND_FAILED' }, { status: 500 });
   }
 });

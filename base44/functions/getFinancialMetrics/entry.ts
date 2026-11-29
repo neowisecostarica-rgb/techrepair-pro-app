@@ -10,18 +10,24 @@ Deno.serve(async (req) => {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return Response.json({ error: 'Solicitud inválida', code: 'FINANCIAL_INVALID_REQUEST' }, { status: 400 });
+  const organizationHint = typeof body.organization_id === 'string' ? body.organization_id.trim() || null : null;
   const authorization = await resolveAuthorizedContext(base44, user, {
+    organizationHint,
     allowedRoles: ['ORG_ADMIN', 'BRANCH_ADMIN'],
   });
-  if (!authorization.ok) return Response.json({ error: authorization.error }, { status: authorization.status });
-
-  const body = await req.json().catch(() => ({}));
+  if (!authorization.ok) return Response.json({ error: authorization.error, code: authorization.code || 'FINANCIAL_ACCESS_DENIED' }, { status: authorization.status });
   const branchScope = getCanonicalBranchScope(authorization);
   if (!branchScope.ok) return Response.json({ error: branchScope.error, code: branchScope.code }, { status: branchScope.status });
   const requestedBranchId = typeof body.branch_id === 'string' ? body.branch_id.trim() : null;
   const branchCheck = validateRequestedBranch(branchScope, requestedBranchId);
   if (!branchCheck.ok) return Response.json({ error: branchCheck.error, code: branchCheck.code }, { status: branchCheck.status });
   const effectiveBranchId = branchScope.organizationWide ? requestedBranchId : branchScope.branchId;
+  if (effectiveBranchId && branchScope.organizationWide) {
+    const branches = await base44.asServiceRole.entities.Branch.filter({ id: effectiveBranchId, organization_id: authorization.organizationId, active: true }, '-created_date', 2);
+    if (branches?.length !== 1) return Response.json({ error: 'Sucursal no autorizada', code: 'OPERATIONAL_BRANCH_INVALID' }, { status: 403 });
+  }
 
   // Determinar período: por defecto mes actual
   const now = new Date();

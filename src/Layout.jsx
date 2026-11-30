@@ -298,6 +298,7 @@ function LayoutContent({ children, currentPageName }) {
           </div>
         </main>
         <MobileNavigation open={mobileMenuOpen} onOpenChange={setMobileMenuOpen} effectiveRole="SUPER_ADMIN" capabilities={[]} currentPageName={currentPageName} sectionsOpen={{}} toggleSection={() => {}} />
+        <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
       </div>
     );
   }

@@ -13,6 +13,7 @@ import { useI18n } from '@/i18n';
 import { createPageUrl } from '@/utils';
 import { MENU_ITEMS } from '@/config/menuConfig';
 import { isMenuItemEligible } from '@/components/layout/SidebarMenu';
+import { consoleSectionUrl } from '@/components/superadmin/consoleNavigation';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Search, Wrench, Users, Laptop, Package, CornerDownLeft } from 'lucide-react';
 
@@ -30,7 +31,8 @@ function matches(haystack, needle) {
 export default function GlobalSearch({ open, onOpenChange }) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const { effectiveOrgId, effectiveRole, capabilities } = useAuthContext();
+  const { effectiveOrgId: scopedOrgId, effectiveRole, capabilities } = useAuthContext();
+  const effectiveOrgId = effectiveRole === 'SUPER_ADMIN' ? null : scopedOrgId;
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -72,7 +74,7 @@ export default function GlobalSearch({ open, onOpenChange }) {
         subtitle: t('search.page','Página'),
         icon: item.icon,
         action: () => {
-          navigate(`${createPageUrl(item.path)}${item.hash ? `#${item.hash}` : ''}`);
+          navigate(item.path === 'Saas' ? consoleSectionUrl(item.hash) : `${createPageUrl(item.path)}${item.hash ? `#${item.hash}` : ''}`);
           onOpenChange(false);
         },
       }));

@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Building2, Plus, Search, ShieldAlert, AlertCircle } from 'lucide-react';
 import PlatformActivityMetrics from '@/components/superadmin/PlatformActivityMetrics';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { CONSOLE_SECTIONS, getConsoleSection, consoleSectionUrl } from '@/components/superadmin/consoleNavigation';
 import PageGuard from '../components/guards/PageGuard';
 import { useAuthContext } from '../components/contexts/AuthContext';
 import { useToast } from '@/components/ui/use-toast';
@@ -110,11 +111,13 @@ export default function Saas() {
 function SaasContent() {
   const { t } = useI18n();
   const { toast } = useToast();
-  const { hash } = useLocation();
-  const requestedSection = hash.slice(1);
-  const consoleSection = ['overview', 'organizations', 'commercial', 'health', 'audit', 'pilot'].includes(requestedSection)
-    ? requestedSection
-    : 'overview';
+  const location = useLocation();
+  const consoleSection = getConsoleSection(location);
+  const sectionLabel = t(`nav.${consoleSection}`, consoleSection);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    document.querySelectorAll('[data-trp-scroll-root]').forEach(el => { el.scrollTop = 0; });
+  }, [consoleSection]);
   const [user, setUser] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [showSuspenderModal, setShowSuspenderModal] = useState(false);
@@ -160,7 +163,7 @@ function SaasContent() {
   // native hashchange event. Derive the active panel from router location
   // so the sidebar and in-console navigation stay in sync.
 
-  const showSection = (section) => consoleSection === section || consoleSection === 'overview';
+  const showSection = (section) => consoleSection === section;
 
   const { data: adminOverview, isLoading: adminOverviewLoading, isError: adminOverviewFailed, error: adminOverviewError, refetch: reloadAdminOverview } = useQuery({
     queryKey: ['identity', 'admin-overview'],
@@ -483,7 +486,7 @@ function SaasContent() {
         {/* Header */}
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between mb-8">
           <div className="min-w-0">
-            <h1 className="text-3xl font-semibold tracking-tight text-slate-950 mb-1">{t('saas.consoleTitle','TRP Platform Console')}</h1>
+            <h1 className="text-3xl font-semibold tracking-tight text-slate-950 mb-1">{consoleSection === 'overview' ? t('saas.consoleTitle','TRP Platform Console') : sectionLabel}</h1>
             <p className="text-slate-600">{t('saas.consoleSubtitle','Administración de organizaciones, operación comercial y estado de plataforma')}</p>
             {user && (
               <div className="flex flex-wrap items-center gap-2 mt-3">
@@ -513,26 +516,19 @@ function SaasContent() {
           </div>
         </div>
 
-      <div id="commercial" className="scroll-mt-6" />
-      {consoleSection === 'overview' && <Card className="border border-slate-200 shadow-sm bg-white">
+      <Card className="border border-slate-200 shadow-sm bg-white">
         <CardContent className="p-4 flex flex-wrap gap-2 items-center">
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 mr-2">{t('saas.consoleNav','Platform Console')}</span>
-          {[
-            ['organizations', t('saas.navOrganizations','Organizaciones')],
-            ['commercial', t('saas.navCommercial','Comercial y planes')],
-            ['health', t('saas.navHealth','Estado de plataforma')],
-            ['audit', t('saas.navAudit','Auditoría')],
-            ['pilot', t('saas.navPilot','Control de piloto')],
-          ].map(([target, label]) => (
-            <Button key={target} variant="outline" size="sm" onClick={() => navigate(`/Saas#${target}`)}>
-              {label}
+          {CONSOLE_SECTIONS.map(target => (
+            <Button key={target} type="button" variant={consoleSection === target ? 'default' : 'outline'} size="sm" aria-pressed={consoleSection === target} onClick={() => navigate(consoleSectionUrl(target))}>
+              {t(`nav.${target}`, target)}
             </Button>
           ))}
         </CardContent>
-      </Card>}
+      </Card>
 
       {/* Platform Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+      {consoleSection === 'overview' && <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
         <Card className="border border-slate-200 shadow-sm bg-white">
           <CardContent className="p-5">
             <div className="flex items-center gap-2 mb-2">
@@ -594,14 +590,13 @@ function SaasContent() {
             <p className="text-xs text-slate-600 mt-1">{t('saas.dataIntegrity','Data integrity')}</p>
           </CardContent>
         </Card>
-      </div>
+      </div>}
 
       {/* Global Sales Metrics (Super Admin) */}
       {!authIsImpersonating && consoleSection === 'overview' && (
         <PlatformActivityMetrics organizations={organizations} />
       )}
 
-      <div id="health" className="scroll-mt-6" />
       {/* System Health */}
       {missingSecondaryQueries.length > 0 && (
         <Card role="alert" className="border border-amber-300 bg-amber-50">
@@ -614,7 +609,7 @@ function SaasContent() {
           </CardContent>
         </Card>
       )}
-      {showSection('health') && totalHealthIssues !== null && totalHealthIssues > 0 && (
+      {(showSection('health') || (consoleSection === 'overview' && totalHealthIssues > 0)) && (
         <Card className="border border-slate-200 shadow-sm border-l-4 border-l-amber-500">
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
@@ -624,6 +619,8 @@ function SaasContent() {
           </CardHeader>
           <CardContent>
             <div className="space-y-2">
+              {totalHealthIssues === null && <p role="status" className="text-sm text-slate-600">{t('saas.healthUnverified','Integridad pendiente de verificar.')}</p>}
+              {totalHealthIssues === 0 && <p role="status" className="text-sm text-slate-600">{t('saas.healthEmpty','Sin alertas en las consultas disponibles.')}</p>}
               {healthChecks.orgsWithoutSucursales > 0 && (
                 <div className="flex items-center justify-between p-3 bg-amber-50 rounded-lg">
                   <span className="text-sm text-slate-700">{t('saas.orgsWithoutBranches','Organizaciones sin sucursales')}</span>
@@ -653,16 +650,14 @@ function SaasContent() {
         </Card>
       )}
 
-      <div id="pilot" className="scroll-mt-6" />
-      <div id="audit" className="scroll-mt-6" />
       {/* Audit Log */}
-      {showSection('audit') && auditLogs.length > 0 && (
+      {showSection('audit') && (
         <Card className="border border-slate-200 shadow-sm">
           <CardHeader>
             <CardTitle className="text-lg">{t('saas.audit','Auditoría de plataforma · últimas 10 acciones')}</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="overflow-x-auto">
+            {auditLogs.length === 0 ? <p role="status" className="text-sm text-slate-600">{t('saas.auditEmpty','No se recibieron registros de auditoría.')}</p> : <div className="overflow-x-auto">
               <table className="w-full">
                 <thead className="bg-slate-50">
                   <tr>
@@ -674,10 +669,10 @@ function SaasContent() {
                   </tr>
                 </thead>
                 <tbody>
-                  {auditLogs.map((log) => (
+                  {auditLogs.slice(0, 10).map((log) => (
                     <tr key={log.id} className="border-t hover:bg-slate-50">
                       <td className="p-3 text-xs text-slate-600">
-                        {new Date(log.created_date).toLocaleString('es-ES', {
+                        {new Date(log.recorded_at || log.created_date).toLocaleString('es-ES', {
                           dateStyle: 'short',
                           timeStyle: 'short'
                         })}
@@ -692,12 +687,11 @@ function SaasContent() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </div>}
           </CardContent>
         </Card>
       )}
 
-      <div id="organizations" className="scroll-mt-6" />
       {showSection('organizations') && <>
       {/* Filters & Search */}
       <Card className="border border-slate-200 shadow-sm">
@@ -947,7 +941,7 @@ function SaasContent() {
                 <p className="font-medium text-slate-900">Unidad comercial: organización</p>
                 <p className="text-sm text-slate-600 mt-1">Los usuarios no son el medidor primario. El alcance se controla por paquete y capacidades habilitadas para cada organización.</p>
               </div>
-              <Button variant="outline" onClick={() => navigate('/Saas#organizations')}>Administrar paquetes</Button>
+              <Button variant="outline" onClick={() => navigate(consoleSectionUrl('organizations'))}>Administrar paquetes</Button>
             </CardContent>
           </Card>
         </div>

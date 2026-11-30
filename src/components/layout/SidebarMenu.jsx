@@ -4,7 +4,8 @@
  * La navegación no es una frontera de autorización.
  */
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { getConsoleSection, consoleSectionUrl } from '@/components/superadmin/consoleNavigation';
 import { ChevronRight, ChevronDown } from 'lucide-react';
 import { createPageUrl } from '@/utils';
 import { MENU_ITEMS } from '@/config/menuConfig';
@@ -19,6 +20,8 @@ export function isMenuItemEligible(item, { effectiveRole, capabilities }) {
 
 export default function SidebarMenu({ effectiveRole, capabilities = [], currentPageName, sidebarOpen, sectionsOpen, toggleSection, onNavigate = undefined }) {
   const { t } = useI18n();
+  const location = useLocation();
+  const activeSection = getConsoleSection(location);
   const categoryKey = {NEGOCIO:'cat.business',TALLER:'cat.workshop','CLIENTES Y VENTAS':'cat.sales','CONFIGURACIÓN':'cat.settings',PLATAFORMA:'cat.platform',CONTROL:'cat.control',SENSITIVE:'cat.sensitive'};
   const allowedItems = MENU_ITEMS.filter(item => isMenuItemEligible(item, { effectiveRole, capabilities }));
 
@@ -60,12 +63,12 @@ export default function SidebarMenu({ effectiveRole, capabilities = [], currentP
             {/* Ítems de la sección */}
             {isOpen && items.map((item) => {
               const Icon = item.icon;
-              const activeHash = typeof window !== 'undefined' ? window.location.hash.replace('#', '') : '';
-              const isActive = currentPageName === item.path && (item.path !== 'Saas' || (item.hash ? activeHash === item.hash : !activeHash));
+              const isActive = currentPageName === item.path && (item.path !== 'Saas' || activeSection === item.hash);
               return (
                 <Link
                   key={`${item.path}-${item.label}`}
-                  to={`${createPageUrl(item.path)}${item.hash ? `#${item.hash}` : ''}`}
+                  to={item.path === 'Saas' ? consoleSectionUrl(item.hash) : `${createPageUrl(item.path)}${item.hash ? `#${item.hash}` : ''}`}
+                  aria-current={isActive ? 'page' : undefined}
                   title={sidebarOpen ? (item.tooltip || item.label) : item.label}
                   onClick={onNavigate}
                   className={`flex items-center gap-3 px-4 py-3 rounded-[14px] transition-all duration-200 group ${

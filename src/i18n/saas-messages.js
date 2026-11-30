@@ -2,6 +2,9 @@
 export const saasMessages = {
   es: {
     saas: {
+      healthUnverified: "Integridad pendiente de verificar.",
+      healthEmpty: "Sin alertas en las consultas disponibles.",
+      auditEmpty: "No se recibieron registros de auditoría.",
       restricted: 'Acceso restringido',
       restrictedDesc: 'Este panel está reservado para la administración de plataforma TRP.',
       consoleTitle: 'Consola de administración',
@@ -97,6 +100,9 @@ export const saasMessages = {
   },
   en: {
     saas: {
+      healthUnverified: "Integrity checks are not yet verified.",
+      healthEmpty: "No alerts in the available queries.",
+      auditEmpty: "No audit records were returned.",
       restricted: 'Restricted access',
       restrictedDesc: 'This panel is reserved for TRP platform administration.',
       consoleTitle: 'Administration console',
@@ -192,6 +198,9 @@ export const saasMessages = {
   },
   pt: {
     saas: {
+      healthUnverified: "Integridade pendente de verificação.",
+      healthEmpty: "Sem alertas nas consultas disponíveis.",
+      auditEmpty: "Nenhum registro de auditoria foi retornado.",
       restricted: 'Acesso restrito',
       restrictedDesc: 'Este painel é reservado para a administração da plataforma TRP.',
       consoleTitle: 'Console de administração',
@@ -287,6 +296,9 @@ export const saasMessages = {
   },
   fr: {
     saas: {
+      healthUnverified: "Intégrité en attente de vérification.",
+      healthEmpty: "Aucune alerte dans les requêtes disponibles.",
+      auditEmpty: "Aucun enregistrement d’audit reçu.",
       restricted: 'Accès restreint',
       restrictedDesc: 'Ce panneau est réservé à l\'administration de la plateforme TRP.',
       consoleTitle: 'Console d\'administration',
@@ -382,6 +394,9 @@ export const saasMessages = {
   },
   no: {
     saas: {
+      healthUnverified: "Integritet er ikke verifisert ennå.",
+      healthEmpty: "Ingen varsler i tilgjengelige spørringer.",
+      auditEmpty: "Ingen revisjonsoppføringer mottatt.",
       restricted: 'Begrenset tilgang',
       restrictedDesc: 'Dette panelet er reservert for administrasjon av TRP-plattformen.',
       consoleTitle: 'Administrasjonskonsoll',

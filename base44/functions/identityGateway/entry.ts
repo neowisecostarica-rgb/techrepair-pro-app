@@ -797,12 +797,12 @@ function explicitOffer(policy, organizationId) {
   return { planId: policy.offer_plan_id, revision: OFFER_REVISION, state: "pending_certification", limits: { users: OFFER_PLANS[policy.offer_plan_id].users, branches: OFFER_PLANS[policy.offer_plan_id].branches, newOrdersMonthly: OFFER_PLANS[policy.offer_plan_id].newOrdersMonthly }, commercialEnabled: false, limitsEnforced: false };
 }
 function resolveOfferPolicy(rows, organizationId, now = Date.now()) {
-  if (!Array.isArray(rows) || rows.length >= 20 || rows.some((r) => r?.organization_id !== organizationId)) return { state: "unconfirmed" };
+  if (typeof organizationId !== "string" || !organizationId.trim() || !Number.isFinite(now) || !Array.isArray(rows) || rows.length >= 20 || rows.some((r) => r?.organization_id !== organizationId || typeof r.id !== "string" || !r.id.trim()) || new Set(rows.map((r) => r.id)).size !== rows.length) return { state: "unconfirmed" };
   const active = rows.filter((r) => {
     const from = r.effective_from ? Date.parse(r.effective_from) : null, until = r.effective_until ? Date.parse(r.effective_until) : null;
     return (from === null || Number.isFinite(from) && from <= now) && (until === null || Number.isFinite(until) && until > now);
   });
-  if (rows.some((r) => [r.effective_from, r.effective_until].some((v) => v && !Number.isFinite(Date.parse(v))))) return { state: "unconfirmed" };
+  if (rows.some((r) => [r.effective_from, r.effective_until].some((v) => v != null && (typeof v !== "string" || !v.trim() || !Number.isFinite(Date.parse(v)))) || r.effective_from && r.effective_until && Date.parse(r.effective_from) >= Date.parse(r.effective_until))) return { state: "unconfirmed" };
   if (active.length > 1) return { state: "conflict" };
   if (active.length === 0) return { state: rows.length ? "unconfirmed" : "unassigned" };
   const p = active[0], offer = explicitOffer(p, organizationId);
@@ -1472,11 +1472,16 @@ Deno.serve(async (req) => {
         organizations: (organizations || []).map(sanitizeOrganization),
         entitlements: Object.fromEntries(organizationEntitlements.map((item) => [item.organization_id, item.entitlement])),
         accounts: (accounts || []).map(sanitizeUserAccount),
-        auditLogs: (auditLogs || []).map(projectSuperAdminAudit)
+        auditLogs: (auditLogs || []).map(projectSuperAdminAudit),
+        pilotByOrg: Object.fromEntries((organizations || []).map((organization) => {
+          const pilot = inspectControlledPilotConfiguration(organization);
+          return [organization.id, { enabled: pilot.enabled, configurationValid: pilot.valid }];
+        }))
       });
     }
     if (action === "adminAssignCommercialOffer") {
-      if (!await hasPlatformAuthority() || authoritySnapshot?.user?.impersonating_org_id) return jsonError("Superadmin sin impersonaci\xF3n requerido", 403, "SUPERADMIN_REQUIRED");
+      const platform = await resolveAuthorizedContext(base44, user, { requireOrganization: false });
+      if (platform?.ok !== true || platform.isSuperAdmin !== true || platform.isImpersonating !== false || platform.scope !== "PLATFORM" || platform.principalClass !== "PLATFORM_ADMIN" || platform.role !== "SUPER_ADMIN") return jsonError("Superadmin sin impersonaci\xF3n requerido", 403, "SUPERADMIN_REQUIRED");
       if (body.revision !== OFFER_REVISION || typeof body.organization_id !== "string" || typeof body.policy_id !== "string" || typeof body.expected_updated_date !== "string" || !Number.isFinite(Date.parse(body.expected_updated_date))) return jsonError("Revisi\xF3n de contrato requerida", 422, "OFFER_REVISION_REQUIRED");
       const svc = base44.asServiceRole.entities;
       const orgs = await svc.Organization.filter({ id: body.organization_id }, "-created_date", 2);
@@ -1693,6 +1698,14 @@ Deno.serve(async (req) => {
       code: diagnosticCode,
       message: error?.message || String(error)
     });
+    const message = String(error?.message || "");
+    if (/Rate limit exceeded:\s*entity_list\b/i.test(message)) {
+      const retryAfter = Math.min(Math.max(Number(message.match(/Retry after\s+(\d+)s/i)?.[1]) || 60, 1), 120);
+      return Response.json(
+        { error: "Demasiadas consultas. Espera un momento antes de reintentar.", code: "ENTITY_LIST_RATE_LIMITED", retry_after_seconds: retryAfter },
+        { status: 429, headers: { "Retry-After": String(retryAfter) } }
+      );
+    }
     return jsonError("No se pudo completar la operacion de identidad", 500, diagnosticCode);
   }
 });

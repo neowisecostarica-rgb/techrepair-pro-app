@@ -604,11 +604,16 @@ Deno.serve(async (req) => {
         entitlements: Object.fromEntries(organizationEntitlements.map(item => [item.organization_id, item.entitlement])),
         accounts: (accounts || []).map(sanitizeUserAccount),
         auditLogs: (auditLogs || []).map(projectSuperAdminAudit),
+        pilotByOrg: Object.fromEntries((organizations || []).map(organization => {
+          const pilot = inspectControlledPilotConfiguration(organization);
+          return [organization.id, { enabled: pilot.enabled, configurationValid: pilot.valid }];
+        })),
       });
     }
 
     if(action==='adminAssignCommercialOffer'){
-      if(!(await hasPlatformAuthority())||authoritySnapshot?.user?.impersonating_org_id)return jsonError('Superadmin sin impersonación requerido',403,'SUPERADMIN_REQUIRED');
+      const platform = await resolveAuthorizedContext(base44,user,{requireOrganization:false});
+      if(platform?.ok!==true||platform.isSuperAdmin!==true||platform.isImpersonating!==false||platform.scope!=='PLATFORM'||platform.principalClass!=='PLATFORM_ADMIN'||platform.role!=='SUPER_ADMIN')return jsonError('Superadmin sin impersonación requerido',403,'SUPERADMIN_REQUIRED');
       if(body.revision!==OFFER_REVISION||typeof body.organization_id!=='string'||typeof body.policy_id!=='string'||typeof body.expected_updated_date!=='string'||!Number.isFinite(Date.parse(body.expected_updated_date)))return jsonError('Revisión de contrato requerida',422,'OFFER_REVISION_REQUIRED');
       const svc=base44.asServiceRole.entities;
       const orgs=await svc.Organization.filter({id:body.organization_id},'-created_date',2);
@@ -825,6 +830,14 @@ Deno.serve(async (req) => {
       code: diagnosticCode,
       message: error?.message || String(error),
     });
+    const message = String(error?.message || '');
+    if (/Rate limit exceeded:\s*entity_list\b/i.test(message)) {
+      const retryAfter = Math.min(Math.max(Number(message.match(/Retry after\s+(\d+)s/i)?.[1]) || 60, 1), 120);
+      return Response.json(
+        { error: 'Demasiadas consultas. Espera un momento antes de reintentar.', code: 'ENTITY_LIST_RATE_LIMITED', retry_after_seconds: retryAfter },
+        { status: 429, headers: { 'Retry-After': String(retryAfter) } },
+      );
+    }
     return jsonError('No se pudo completar la operacion de identidad', 500, diagnosticCode);
   }
 });

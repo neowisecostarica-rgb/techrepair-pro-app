@@ -12,12 +12,12 @@ export function explicitOffer(policy,organizationId){
  return {planId:policy.offer_plan_id,revision:OFFER_REVISION,state:'pending_certification',limits:{users:OFFER_PLANS[policy.offer_plan_id].users,branches:OFFER_PLANS[policy.offer_plan_id].branches,newOrdersMonthly:OFFER_PLANS[policy.offer_plan_id].newOrdersMonthly},commercialEnabled:false,limitsEnforced:false};
 }
 export function resolveOfferPolicy(rows,organizationId,now=Date.now()){
- if(!Array.isArray(rows)||rows.length>=20||rows.some(r=>r?.organization_id!==organizationId))return {state:'unconfirmed'};
+ if(typeof organizationId!=='string'||!organizationId.trim()||!Number.isFinite(now)||!Array.isArray(rows)||rows.length>=20||rows.some(r=>r?.organization_id!==organizationId||typeof r.id!=='string'||!r.id.trim())||new Set(rows.map(r=>r.id)).size!==rows.length)return {state:'unconfirmed'};
  const active=rows.filter(r=>{
   const from=r.effective_from?Date.parse(r.effective_from):null,until=r.effective_until?Date.parse(r.effective_until):null;
   return (from===null||Number.isFinite(from)&&from<=now)&&(until===null||Number.isFinite(until)&&until>now);
  });
- if(rows.some(r=>[r.effective_from,r.effective_until].some(v=>v&&!Number.isFinite(Date.parse(v)))))return {state:'unconfirmed'};
+ if(rows.some(r=>[r.effective_from,r.effective_until].some(v=>v!=null&&(typeof v!=='string'||!v.trim()||!Number.isFinite(Date.parse(v))))||(r.effective_from&&r.effective_until&&Date.parse(r.effective_from)>=Date.parse(r.effective_until))))return {state:'unconfirmed'};
  if(active.length>1)return {state:'conflict'};
  if(active.length===0)return {state:rows.length?'unconfirmed':'unassigned'};
  const p=active[0],offer=explicitOffer(p,organizationId);

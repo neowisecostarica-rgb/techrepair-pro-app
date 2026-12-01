@@ -9,7 +9,7 @@ test('audit returns empty result without manufacturing rows',()=>assert.deepEqua
 test('pilot status projection stays inside authorized read and contains no operator identifiers',()=>{
  for(const file of ['entry.ts','bundle.ts']){
  const s=readFileSync(new URL('../base44/functions/identityGateway/'+file,import.meta.url),'utf8');
- const block=s.slice(s.indexOf('if (action === "adminOverview")'),s.indexOf('if (action === "adminSetEntitlement")'));
+ const block=s.slice(s.indexOf('if (action === "adminOverview")'),s.indexOf('if (action === "adminAssignCommercialOffer")'));
  assert.ok(block.includes('hasPlatformAuthority()'));assert.ok(block.includes('pilotByOrg: Object.fromEntries'));
  assert.ok(block.includes('configurationValid: pilot.valid'));assert.ok(!block.includes('operatorUserId'));assert.ok(!block.includes('.update('));
  }

@@ -903,9 +903,9 @@ function SaasContent() {
                 Cancelar
               </Button>
               <Button
-                disabled={commercialBusy || pilotLocked(selectedOrg)} onClick={handleSuspenderOrg}
+                onClick={handleSuspenderOrg}
                 className="bg-red-600 hover:bg-red-700"
-                disabled={!suspendReason.trim()}
+                disabled={commercialBusy || pilotLocked(selectedOrg) || !suspendReason.trim()}
               >
                 Confirmar suspensión
               </Button>

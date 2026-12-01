@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import {confirmedCommercialOffer,commercialOfferCopy} from '@/config/commercialOfferPresentation';
 import { useLocation } from 'react-router-dom';
 import { getConsoleSection } from '@/components/superadmin/consoleNavigation';
 import { createPageUrl } from './utils';
@@ -43,7 +44,8 @@ function MobileNavigation({ open, onOpenChange, effectiveRole, capabilities, cur
   );
 }
 
-function WorkspaceHeader({ currentPageName, t, platform = false, onOpenMenu }) {
+function WorkspaceHeader({ currentPageName, t, platform = false, onOpenMenu, entitlement = null }) {
+  const {locale}=useI18n();const c=commercialOfferCopy[locale]||commercialOfferCopy.es;const plan=confirmedCommercialOffer(entitlement);
   const location = useLocation();
   const module = MENU_ITEMS.find(item => item.path === currentPageName && (!platform || currentPageName !== 'Saas' || item.hash === getConsoleSection(location)));
   const title = module?.i18nKey ? t(module.i18nKey, module.label) : module?.label || currentPageName;
@@ -57,6 +59,7 @@ function WorkspaceHeader({ currentPageName, t, platform = false, onOpenMenu }) {
           <h2 className="truncate text-xl font-semibold tracking-[-0.035em] text-slate-950 sm:text-2xl">{title}</h2>
         </div>
       </div>
+      {!platform&&plan&&<div className="text-xs text-slate-600"><span className="font-semibold text-slate-900">{c.plan}: {plan.name}</span><span className="block">{c.pending}</span></div>}
       <a href="/" className="inline-flex min-h-10 items-center rounded-full border border-[#e3ece9] bg-[#f6f9f8] px-4 text-xs font-semibold text-slate-700 transition-colors hover:border-teal-300 hover:text-teal-800">{t('website.nav.product', 'Producto TRP')} ↗</a>
     </header>
   );
@@ -69,7 +72,7 @@ function LayoutContent({ children, currentPageName }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [platformSectionsOpen, setPlatformSectionsOpen] = useState({});
   const togglePlatformSection = category => setPlatformSectionsOpen(previous => ({ ...previous, [category]: previous[category] === false }));
-  const { user, userAccount, effectiveRole, isImpersonating, effectiveOrgId, status, errorCode, reloadAuth, identityStatus, multiOrgAccounts, authorizedOrganizations, selectOrganization, capabilities, authorizationReady } = useAuthContext();
+  const { user, userAccount, effectiveRole, isImpersonating, effectiveOrgId, status, errorCode, reloadAuth, identityStatus, multiOrgAccounts, authorizedOrganizations, selectOrganization, capabilities, authorizationReady, entitlement } = useAuthContext();
 
   useGlobalSearchShortcut(setSearchOpen);
 
@@ -548,7 +551,7 @@ function LayoutContent({ children, currentPageName }) {
       {/* Main Content */}
       <main data-trp-scroll-root className={`transition-all duration-300 ${sidebarOpen ? 'md:ml-64' : 'md:ml-20'}`}>
         <div className="px-5 py-6 md:px-8 md:py-8 xl:px-10">
-          <WorkspaceHeader currentPageName={currentPageName} t={t} onOpenMenu={() => setMobileMenuOpen(true)} />
+          <WorkspaceHeader currentPageName={currentPageName} t={t} entitlement={entitlement} onOpenMenu={() => setMobileMenuOpen(true)} />
           <WorkspaceAdSlot policy={null} organizationId={effectiveOrgId} page={currentPageName} placement="workspace_top" />
           <div className="flex min-w-0 flex-col gap-5 xl:flex-row">
             <div className="min-w-0 flex-1">{children}</div>

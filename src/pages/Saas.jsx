@@ -848,7 +848,7 @@ function SaasContent() {
           </Card>
           <PlanMatrixPanel/>
           <OperationMatrixPanel/>
-          <CommercialEntitlementsPanel organizations={organizations} entitlements={entitlementsByOrg} accounts={allUserAccounts} onManage={org=>{setManageInitialTab('detalles');setManageOrg(org)}}/>
+          <CommercialEntitlementsPanel organizations={organizations} entitlements={entitlementsByOrg} accounts={allUserAccounts} onRefresh={reloadAdminOverview} onManage={org=>{setManageInitialTab('detalles');setManageOrg(org)}}/>
           <CommercialCatalogEditor key={user?.id} userId={user?.id}/>
         </div>
       )}

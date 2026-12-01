@@ -26,6 +26,7 @@ export default function Onboarding() {
   const [user, setUser] = useState(null);
   const [creating, setCreating] = useState(false);
   const [createdOrg, setCreatedOrg] = useState(null);
+  const [initialEntitlement,setInitialEntitlement]=useState(null);
   const [effectiveOrgId, setEffectiveOrgId] = useState(null);
   const [primaryBranchId, setPrimaryBranchId] = useState(null);
   const [wizardKey, setWizardKey] = useState(null);
@@ -75,6 +76,7 @@ export default function Onboarding() {
           if (primary.length !== 1 || (expected && primary[0].id !== expected.branchId)) throw new Error('PRIMARY_BRANCH_UNCONFIRMED');
           pendingBootstrap.current = null;
           setCreatedOrg(org);
+          setInitialEntitlement(context.entitlement||null);
           setEffectiveOrgId(org.id);
           setPrimaryBranchId(primary[0].id);
           setWizardKey(key);
@@ -226,6 +228,7 @@ export default function Onboarding() {
     return (
       <GuidedOnboardingWizard
         organization={createdOrg}
+        entitlement={initialEntitlement}
         effectiveOrgId={effectiveOrgId}
         primaryBranchId={primaryBranchId}
         wizardKey={wizardKey}

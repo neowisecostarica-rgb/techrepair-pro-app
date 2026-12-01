@@ -13,6 +13,7 @@ export function AuthProvider({ children }) {
   const [multiOrgAccounts, setMultiOrgAccounts] = useState(null);
   const [identityStatus, setIdentityStatus] = useState(null);
   const [authorization, setAuthorization] = useState(null);
+  const [entitlement,setEntitlement]=useState(null);
   const [authorizedOrganizations, setAuthorizedOrganizations] = useState([]);
   const hasInitializedRef = useRef(false);
   const isLoadingRef = useRef(false);
@@ -34,6 +35,7 @@ export function AuthProvider({ children }) {
     setUser(null);
     setUserAccount(null);
     setAuthorization(null);
+    setEntitlement(null);
     setAuthorizedOrganizations([]);
     setIdentityStatus(null);
     setMultiOrgAccounts(null);
@@ -58,6 +60,7 @@ export function AuthProvider({ children }) {
       setUserAccount(account || null);
       setIdentityStatus(context.identityStatus || null);
       setAuthorization(context.authorization || null);
+      setEntitlement(context.entitlement || null);
       setAuthorizedOrganizations(Array.isArray(context.organizations) ? context.organizations : []);
       setMultiOrgAccounts(context.identityStatus === 'MULTI_ORG_REQUIRED'
         ? context.memberships || []
@@ -233,6 +236,7 @@ export function AuthProvider({ children }) {
     authorizationPresetVersion: authorization?.preset_version || userAccount?.authorization_preset_version || null,
     authorizationReady,
     controlledPilotMode,
+    entitlement,
     hasCapability,
     selectOrganization,
     beginImpersonation,
@@ -255,6 +259,7 @@ export function AuthProvider({ children }) {
     authorization,
     authorizationReady,
     controlledPilotMode,
+    entitlement,
     hasCapability,
   ]);
 

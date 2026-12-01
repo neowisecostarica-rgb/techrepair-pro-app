@@ -1,4 +1,11 @@
 # TRP · BACKLOG MAESTRO ÚNICO — 26/11/2026
+
+## Reordenamiento estratégico aprobado por Dirección
+
+La secuencia vigente es: 1) producto y arquitectura funcional; 2) datos, integridad y funcionamiento; 3) UX/UI; 4) internacionalización y engagement; 5) endurecimiento integral de seguridad; 6) QA E2E y certificación comercial. Los IDs y estados de la cola inferior se conservan; este orden sustituye únicamente las secuencias anteriores. Mantener controles existentes y contener exposiciones confirmadas durante todo el trabajo. MB-07/#13 continúa P0 abierto: la integridad transaccional debe resolverse durante la construcción y antes de operaciones reales. MB-12 y MB-13 permanecen pendientes; MB-15 sigue diferido. No habilitar usuarios públicos, cobros, efectos externos ni datos reales por el cierre de una fase.
+
+Continuidad: base oficial 422f9a6c26f0539d816ed0a42ec8fdbaa922009f, checkpoint previo 6b0e21d8a946f2a98420630c. El contrato CRM rechaza 403 al intentar atribuir autoridad mediante campos editables; su prueba focalizada debe ejecutarse en el candidato. Los demás contratos fallidos, matriz de módulos y planes, MB-07/#13, MB-12 y MB-13 permanecen pendientes. Sin publicación ni datos reales.
+
 Autoridad: ZEUS / Dirección General. App 695d708948469128f473d080. Repo techrepair-pro-app.
 Corte fuente comprobado: 0e7fc5f17fb6681a0993a2ec3e81adff39dd0f68.
 Esta sección es la única cola operativa vigente; el histórico debajo es evidencia, no una segunda cola. Los IDs anteriores son alias de las filas siguientes. No se cierran issues ni se certifica runtime por documentación.

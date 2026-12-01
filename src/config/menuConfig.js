@@ -30,6 +30,7 @@ import {
   ShieldCheck,
   ContactRound,
   ListChecks,
+  Megaphone,
 } from 'lucide-react';
 
 export const MENU_ITEMS = [
@@ -205,6 +206,15 @@ export const MENU_ITEMS = [
     platformRoles: ['SUPER_ADMIN'],
   },
   {
+    label: 'Actividad',
+    i18nKey: 'saas.navActivity',
+    path: 'Saas',
+    hash: 'activity',
+    icon: Activity,
+    category: null,
+    platformRoles: ['SUPER_ADMIN'],
+  },
+  {
     label: 'Organizaciones',
     i18nKey: 'nav.organizations',
     path: 'Saas',
@@ -214,11 +224,29 @@ export const MENU_ITEMS = [
     platformRoles: ['SUPER_ADMIN'],
   },
   {
+    label: 'Usuarios y accesos',
+    i18nKey: 'saas.navUsers',
+    path: 'Saas',
+    hash: 'users',
+    icon: Users,
+    category: 'PLATAFORMA',
+    platformRoles: ['SUPER_ADMIN'],
+  },
+  {
     label: 'Comercial y planes',
     i18nKey: 'nav.commercial',
     path: 'Saas',
     hash: 'commercial',
     icon: CreditCard,
+    category: 'PLATAFORMA',
+    platformRoles: ['SUPER_ADMIN'],
+  },
+  {
+    label: 'Publicidad',
+    i18nKey: 'saas.navAdvertising',
+    path: 'Saas',
+    hash: 'advertising',
+    icon: Megaphone,
     category: 'PLATAFORMA',
     platformRoles: ['SUPER_ADMIN'],
   },

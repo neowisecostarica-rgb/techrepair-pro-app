@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { getConsoleSection } from '@/components/superadmin/consoleNavigation';
 import { createPageUrl } from './utils';
 import { base44 } from '@/api/base44Client';
 import { useAuthContext } from './components/contexts/AuthContext';
@@ -42,10 +44,11 @@ function MobileNavigation({ open, onOpenChange, effectiveRole, capabilities, cur
 }
 
 function WorkspaceHeader({ currentPageName, t, platform = false, onOpenMenu }) {
-  const module = MENU_ITEMS.find(item => item.path === currentPageName);
+  const location = useLocation();
+  const module = MENU_ITEMS.find(item => item.path === currentPageName && (!platform || currentPageName !== 'Saas' || item.hash === getConsoleSection(location)));
   const title = module?.i18nKey ? t(module.i18nKey, module.label) : module?.label || currentPageName;
   return (
-    <header className="mb-7 flex flex-wrap items-center justify-between gap-4 rounded-[24px] border border-[#e3ece9] bg-white px-5 py-4 shadow-[0_12px_40px_-32px_rgba(7,25,35,0.4)] sm:px-6">
+    <header className={platform ? "mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3" : "mb-7 flex flex-wrap items-center justify-between gap-4 rounded-[24px] border border-[#e3ece9] bg-white px-5 py-4 shadow-[0_12px_40px_-32px_rgba(7,25,35,0.4)] sm:px-6"}>
       <div className="flex min-w-0 items-center gap-4">
         <button type="button" onClick={onOpenMenu} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#e3ece9] text-slate-800 md:hidden" aria-label="Abrir menú de navegación"><Menu className="h-5 w-5" /></button>
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[14px] bg-[#0b1422] text-xs font-black tracking-[-0.04em] text-white">TRP</span>
@@ -64,6 +67,8 @@ function LayoutContent({ children, currentPageName }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [platformSectionsOpen, setPlatformSectionsOpen] = useState({});
+  const togglePlatformSection = category => setPlatformSectionsOpen(previous => ({ ...previous, [category]: previous[category] === false }));
   const { user, userAccount, effectiveRole, isImpersonating, effectiveOrgId, status, errorCode, reloadAuth, identityStatus, multiOrgAccounts, authorizedOrganizations, selectOrganization, capabilities, authorizationReady } = useAuthContext();
 
   useGlobalSearchShortcut(setSearchOpen);
@@ -242,7 +247,7 @@ function LayoutContent({ children, currentPageName }) {
                 </div>
                 <div>
                   <h1 className="text-lg font-bold tracking-tight text-white">TRP</h1>
-                  <p className="text-xs text-slate-500">Platform Administration</p>
+                  <p className="text-xs text-slate-500">Command Center</p>
                 </div>
               </div>
             </div>
@@ -254,7 +259,7 @@ function LayoutContent({ children, currentPageName }) {
                 className="w-full flex items-center gap-2 px-3 py-2 rounded-xl border border-white/10 bg-white/[0.05] text-slate-300 hover:bg-white/10 hover:text-white hover:border-teal-400/30 transition-colors text-sm"
               >
                 <Search className="w-4 h-4" />
-                <span>Buscar...</span>
+                <span>{t('common.search','Buscar')}…</span>
                 <kbd className="ml-auto text-[10px] font-medium text-slate-500">⌘K</kbd>
               </button>
             </div>
@@ -266,8 +271,8 @@ function LayoutContent({ children, currentPageName }) {
                 capabilities={[]}
                 currentPageName={currentPageName}
                 sidebarOpen={true}
-                sectionsOpen={{}}
-                toggleSection={() => {}}
+                sectionsOpen={platformSectionsOpen}
+                toggleSection={togglePlatformSection}
               />
             </nav>
 
@@ -292,12 +297,12 @@ function LayoutContent({ children, currentPageName }) {
         </aside>
 
         <main data-trp-scroll-root className="md:ml-64">
-          <div className="px-4 py-5 sm:px-6 md:p-8">
+          <div className="mx-auto max-w-[1600px] px-4 py-4 sm:px-6 lg:px-8">
             <WorkspaceHeader currentPageName={currentPageName} t={t} platform onOpenMenu={() => setMobileMenuOpen(true)} />
             {children}
           </div>
         </main>
-        <MobileNavigation open={mobileMenuOpen} onOpenChange={setMobileMenuOpen} effectiveRole="SUPER_ADMIN" capabilities={[]} currentPageName={currentPageName} sectionsOpen={{}} toggleSection={() => {}} />
+        <MobileNavigation open={mobileMenuOpen} onOpenChange={setMobileMenuOpen} effectiveRole="SUPER_ADMIN" capabilities={[]} currentPageName={currentPageName} sectionsOpen={platformSectionsOpen} toggleSection={togglePlatformSection} />
         <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
       </div>
     );

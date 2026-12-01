@@ -79,4 +79,3 @@ export function newReleaseGrant({authority,entitlement,entitlementOrganizationId
     activeLicense:licenseIsEffective(entitlement,now),contractCapabilities:entitlement?.capabilities,
     commercialEnabled:COMMERCIAL_RELEASE_ENABLED});
 }
-

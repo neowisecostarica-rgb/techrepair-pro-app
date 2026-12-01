@@ -33,4 +33,3 @@ export function assessCandidateChange(from,to,usage) {
   if(!a||!b||!usage||!['users','branches','storageMiB'].every(k=>Number.isSafeInteger(usage[k])&&usage[k]>=0))return null;
   return {from:a.id,to:b.id,overLimit:['users','branches','storageMiB'].filter(k=>usage[k]>b[k]),preserveHistory:true,preserveExistingOrders:true,automaticMigration:false,mayActivate:false};
 }
-

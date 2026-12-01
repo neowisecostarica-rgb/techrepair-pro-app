@@ -32,4 +32,3 @@ test('downgrade preserves history and does not migrate or activate',()=>{
  const result=assessCandidateChange(candidatePlan('business',v),candidatePlan('free',v),{users:5,branches:2,storageMiB:300});
  assert.deepEqual(result.overLimit,['users','branches','storageMiB']);assert.equal(result.preserveHistory,true);assert.equal(result.preserveExistingOrders,true);assert.equal(result.automaticMigration,false);assert.equal(result.mayActivate,false);
 });
-

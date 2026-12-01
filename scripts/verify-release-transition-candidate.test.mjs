@@ -38,4 +38,3 @@ test('commercial release remains disabled even with matching license and certifi
  assert.equal(newReleaseGrant(args),false);
  for(const patch of [{targetOrganizationId:'other'},{entitlementOrganizationId:'other'},{targetBranch:{id:'b2',organization_id:'o',active:true}},{roleCapability:'OTHER'},{now:'invalid'},{entitlement:{...args.entitlement,license_status:'expired'}}])assert.equal(newReleaseGrant({...args,...patch}),false);
 });
-

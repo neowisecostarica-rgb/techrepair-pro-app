@@ -211,7 +211,7 @@ const tests = [
         accounts: [],
       }));
       assert.equal(response.status, 403);
-      assert.equal(body.code, 'EFFECTIVE_ORGANIZATION_REQUIRED');
+      assert.equal(body.code, 'CALLER_MEMBERSHIP_INACTIVE');
     },
   },
   {

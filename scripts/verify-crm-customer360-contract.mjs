@@ -74,9 +74,9 @@ function makeBase44(accounts) {
     { id: 'super-1', role: 'admin', impersonating_org_id: 'org-a' },
     { allowedRoles: ['ORG_ADMIN'] },
   );
-  assert.equal(authorization.ok, true);
-  assert.equal(authorization.role, 'ORG_ADMIN');
-  pass('super-admin impersonation resolves tenant-scoped ORG_ADMIN authority');
+  assert.equal(authorization.ok, false);
+  assert.equal(authorization.status, 403);
+  pass('editable impersonation fields cannot grant tenant authority');
 }
 
 const authContext = await readFile(new URL('../src/components/contexts/AuthContext.jsx', import.meta.url), 'utf8');

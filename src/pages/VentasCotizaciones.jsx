@@ -96,6 +96,7 @@ function VentasCotizacionesContent() {
     try {
       const response = await base44.functions.invoke('approveCotizacion', {
         cotizacion_id: cotizacion.id,
+        expected_updated_date: cotizacion.updated_date,
         canal_envio: 'link',
       });
       if (!response?.data?.success) throw new Error(response?.data?.error || 'El servidor no confirmó el envío de la cotización');

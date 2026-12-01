@@ -1,3 +1,4 @@
+import {confirmedSentQuote} from '@/components/cotizacion/confirmedQuote';
 import {saveQuoteDraft} from '@/api/quoteDraft';
 import { quoteConversionError, quoteSaleState } from '@/components/pos/saleInteraction';
 import { useI18n } from '@/i18n';
@@ -318,9 +319,11 @@ export default function GestionCotizaciones({ clienteId, ordenTrabajoId, user, u
     try {
       const response = await base44.functions.invoke('approveCotizacion', {
         cotizacion_id: cotizacion.id,
+        expected_updated_date: cotizacion.updated_date,
         canal_envio: 'link',
       });
       if (response?.data?.success !== true) throw new Error(response?.data?.error || 'El servidor no confirmó la operación');
+      confirmedSentQuote(response.data,cotizacion);
       queryClient.invalidateQueries({ queryKey: ['cotizaciones'] });
       queryClient.invalidateQueries({ queryKey: ['cotizaciones-ventas'] });
       queryClient.invalidateQueries({ queryKey: ['ordenes'] });

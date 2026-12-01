@@ -38,7 +38,8 @@ async function canonicalLines(svc,org,branch,items){
   const record=await exact(physical?svc.Inventario:svc.Servicio,filter);
   const price=physical?record?.precio_venta:record?.precio;
   if(!record||typeof price!=='number'||!Number.isFinite(price)||price<0||roundMoney(price)!==item.precio_unitario)throw Error('QUOTE_CATALOG_PRICE_OR_SCOPE_CHANGED');
-  result.push({...item,precio_unitario:roundMoney(price)});
+  if(!text(record.nombre,2000))throw Error('QUOTE_CATALOG_DESCRIPTION_INVALID');
+  result.push({...item,descripcion:text(record.nombre,2000),precio_unitario:roundMoney(price)});
  }
  return result;
 }
@@ -75,7 +76,7 @@ export async function handleQuoteDraft(base44,user,auth,body){
   if(!Array.isArray(previous)||previous.length>1)return deny('QUOTE_CREATE_AMBIGUOUS');
   if(previous.length===1)return matches(previous[0])?await audit(previous[0]):deny('QUOTE_OPERATION_COLLISION');
  }else{
-  if(current.estado!=='borrador'||current.venta_id||current.convertida_at||current.estado_conversion==='CONVERTIDA'||current.decision_status)return deny('QUOTE_NOT_EDITABLE');
+  if(current.estado!=='borrador'||current.venta_id||current.convertida_at||(current.estado_conversion&&current.estado_conversion!=='SIN_CONVERTIR')||current.decision_status)return deny('QUOTE_NOT_EDITABLE');
   if(current.draft_operation_id===op)return matches(current)?await audit(current):deny('QUOTE_OPERATION_COLLISION');
   if(current.updated_date!==body.expected_updated_date)return deny('QUOTE_REVISION_CONFLICT');
  }

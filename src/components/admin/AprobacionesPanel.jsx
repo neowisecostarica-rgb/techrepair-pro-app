@@ -50,6 +50,7 @@ export default function AprobacionesPanel({ userAccount }) {
     mutationFn: async (/** @type {string} */ cotizacionId) => {
       const response = await base44.functions.invoke('approveCotizacion', {
         cotizacion_id: cotizacionId,
+        expected_updated_date: cotizacionesPendientes.find(q=>q.id===cotizacionId)?.updated_date,
         action: 'APPROVE_INTERNAL',
       });
       if (!response?.data?.success) {
@@ -67,6 +68,7 @@ export default function AprobacionesPanel({ userAccount }) {
     mutationFn: async (/** @type {{id: string, motivo: string}} */ { id, motivo }) => {
       const response = await base44.functions.invoke('approveCotizacion', {
         cotizacion_id: id,
+        expected_updated_date: itemActual?.updated_date,
         action: 'REJECT_INTERNAL',
         motivo,
       });

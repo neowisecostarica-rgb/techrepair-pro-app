@@ -182,7 +182,11 @@ export function projectOperationalReadResult(entityName, record, authorization =
   const fields = OPERATIONAL_READ_FIELDS[entityName];
   if (!fields) return {};
   const dto = pickProjection(record, fields);
-  if (entityName === 'Cotizacion' && Array.isArray(dto.items)) dto.items = projectQuoteItems(dto.items);
+  if (entityName === 'Cotizacion') {
+    if (Array.isArray(dto.items)) dto.items = projectQuoteItems(dto.items);
+    dto.conversion_ready = record?.estado === 'aprobada' && record?.decision_status === 'COMMITTED'
+      && Array.isArray(record?.contenido_aprobado_snapshot?.items) && record.contenido_aprobado_snapshot.items.length > 0;
+  }
   if (entityName === 'Inventario' && ['ORG_ADMIN', 'BRANCH_ADMIN', 'INVENTORY'].includes(authorization.role)) {
     return projectInventoryAdmin(record);
   }

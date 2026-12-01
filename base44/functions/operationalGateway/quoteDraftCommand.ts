@@ -46,7 +46,7 @@ async function canonicalLines(svc,org,branch,items){
 export async function handleQuoteDraft(base44,user,auth,body){
  if(!auth?.ok||auth.principalClass!=='HUMAN_MEMBER'||!['ORG_ADMIN','BRANCH_ADMIN','SALES'].includes(auth.role)||!auth.capabilities?.includes('QUOTE_OPERATIONS')||!auth.organizationId)return deny('QUOTE_ROLE_DENIED',403);
  if(!['create','update'].includes(body.operation))return deny('QUOTE_DELETE_FORBIDDEN',403);
- if(!/^[a-f0-9-]{36}$/i.test(body.draft_operation_id||'')||typeof body.draft_operation_id!=='string')return deny('QUOTE_OPERATION_ID_REQUIRED',422);
+ if(!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(body.draft_operation_id||'')||typeof body.draft_operation_id!=='string')return deny('QUOTE_OPERATION_ID_REQUIRED',422);
  let input;try{input=normalizeDraftInput(body.data);}catch(error){return deny(error.message,422);}
  const org=auth.organizationId,svc=base44.asServiceRole.entities,operation=body.operation,op=body.draft_operation_id;
  const targetId=operation==='update'?id(body.id):null;
@@ -79,6 +79,11 @@ export async function handleQuoteDraft(base44,user,auth,body){
   if(current.estado!=='borrador'||current.venta_id||current.convertida_at||(current.estado_conversion&&current.estado_conversion!=='SIN_CONVERTIR')||current.decision_status)return deny('QUOTE_NOT_EDITABLE');
   if(current.draft_operation_id===op)return matches(current)?await audit(current):deny('QUOTE_OPERATION_COLLISION');
   if(current.updated_date!==body.expected_updated_date)return deny('QUOTE_REVISION_CONFLICT');
+  if(current.draft_operation_id||current.draft_request_fingerprint){
+   const evidence=await svc.AuditEvent.filter({organization_id:org,audit_operation_id:'quote-draft:'+current.draft_operation_id},'-created_date',2);
+   if(!current.draft_operation_id||!current.draft_request_fingerprint||evidence?.length!==1||evidence[0].resource_id!==current.id||evidence[0].resource_type!=='Cotizacion'||evidence[0].operation_semantics?.fingerprint!==current.draft_request_fingerprint)return deny('QUOTE_PREVIOUS_AUDIT_REQUIRED');
+  }
+
  }
  let totals;try{totals=calculateCommercialTotals(await canonicalLines(svc,org,branch,input.items));}catch(error){return deny(error.message,422);}
  const requires=totals.items.some(i=>i.descuento_porcentaje>20);

@@ -4,6 +4,7 @@ export function quoteConversionError(quote) {
   if (quote.venta_id || quote.convertida_at || quote.estado_conversion === 'CONVERTIDA') return 'Esta cotización ya fue convertida. Consultá el historial de ventas.';
   if (quote.estado_conversion === 'EN_PROCESO_FACTURACION') return 'La conversión está en proceso. Verificá su estado antes de continuar.';
   if (quote.estado_conversion && quote.estado_conversion !== 'SIN_CONVERTIR') return 'Estado de conversión no reconocido. Revisá la cotización.';
+  if (quote.conversion_ready !== true) return 'La aprobación y el contenido comercial de la cotización no están confirmados. Consultá su estado.';
   if (!Array.isArray(quote.items) || !quote.items.length) return 'La cotización no contiene ítems.';
   return null;
 }

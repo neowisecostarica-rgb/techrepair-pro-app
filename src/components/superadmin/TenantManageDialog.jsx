@@ -27,7 +27,7 @@ const ROLES = [
   { value: 'CUSTOMER_SERVICE', label: 'Servicio al cliente' },
 ];
 
-export default function TenantManageDialog({ organization, onClose, initialTab = 'detalles' }) {
+export default function TenantManageDialog({ organization, onClose, initialTab = 'detalles', onEnterContext }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [tab, setTab] = useState(initialTab);
@@ -140,14 +140,15 @@ export default function TenantManageDialog({ organization, onClose, initialTab =
             </div>
           </TabsContent>
 
-          {/* Usuarios */}
           <TabsContent value="usuarios">
-            {accountsError || branchesError ? <div role="alert" className="p-3 text-sm">No se pudo consultar usuarios o sucursales. <Button variant="outline" onClick={()=>{retryAccounts();retryBranches()}}>Reintentar</Button></div> : <UserTab accounts={accounts} loading={loadingAccounts || loadingBranches} branches={orgBranches} onInvite={inviteMutation.mutateAsync} onUpdate={updateAccountMutation.mutateAsync} busy={inviteMutation.isPending || updateAccountMutation.isPending} />}
+            <p className="mb-3 text-sm text-slate-600">Consulta de plataforma. Para modificar accesos, entra al contexto autorizado de la organización.</p>
+            {accountsError ? <Button variant="outline" onClick={()=>retryAccounts()}>Reintentar consulta</Button> : loadingAccounts ? <p role="status">Cargando usuarios…</p> : <div className="space-y-2">{accounts.map(a=><div key={a.id} className="rounded-lg border p-3"><p className="font-medium break-all">{a.user_email}</p><p className="text-xs text-slate-600">{a.role} · {a.status}</p></div>)}{!accounts.length&&<p>Sin usuarios en la consulta.</p>}</div>}
+            {organization.status==='active'&&<Button className="mt-3" onClick={onEnterContext}>Entrar al contexto autorizado</Button>}
           </TabsContent>
-
-          {/* Sucursales */}
           <TabsContent value="sucursales">
-            {loadingBranches ? <p role="status">Cargando sucursales…</p> : branchesError ? <div role="alert">No se pudo consultar sucursales. <Button variant="outline" onClick={()=>retryBranches()}>Reintentar</Button></div> : <BranchTab branches={orgBranches} onCreate={branchMutation.mutateAsync} onLifecycle={branchMutation.mutateAsync} busy={branchMutation.isPending} />}
+            <p className="mb-3 text-sm text-slate-600">Consulta de plataforma. Los cambios requieren contexto autorizado.</p>
+            {branchesError ? <Button variant="outline" onClick={()=>retryBranches()}>Reintentar consulta</Button> : loadingBranches ? <p role="status">Cargando sucursales…</p> : <div className="space-y-2">{orgBranches.map(b=><div key={b.id} className="rounded-lg border p-3"><p className="font-medium">{b.name}</p><p className="text-xs text-slate-600">{b.active?'Activa':'Inactiva'}</p></div>)}{!orgBranches.length&&<p>Sin sucursales en la consulta.</p>}</div>}
+            {organization.status==='active'&&<Button className="mt-3" onClick={onEnterContext}>Entrar al contexto autorizado</Button>}
           </TabsContent>
         </Tabs>
       </DialogContent>

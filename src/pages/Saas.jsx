@@ -31,6 +31,7 @@ import {
   startIdentityImpersonation,
 } from '@/api/identity';
 import TenantManageDialog from '@/components/superadmin/TenantManageDialog';
+import AuditPanel from '@/components/superadmin/AuditPanel';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { UserCog, MoreHorizontal } from 'lucide-react';
 
@@ -574,47 +575,7 @@ function SaasContent() {
         </Card>
       )}
 
-      {/* Audit Log */}
-      {showSection('audit') && (
-        <Card className="border border-slate-200 shadow-sm">
-          <CardHeader>
-            <CardTitle className="text-lg">{t('saas.audit','Auditoría de plataforma · últimas 10 acciones')}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {auditLogs.length === 0 ? <p role="status" className="text-sm text-slate-600">{t('saas.auditEmpty','No se recibieron registros de auditoría.')}</p> : <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-slate-50">
-                  <tr>
-                    <th className="text-left p-3 text-xs font-semibold text-slate-600">Date/Time</th>
-                    <th className="text-left p-3 text-xs font-semibold text-slate-600">Admin</th>
-                    <th className="text-left p-3 text-xs font-semibold text-slate-600">Action</th>
-                    <th className="text-left p-3 text-xs font-semibold text-slate-600">Target Org</th>
-                    <th className="text-left p-3 text-xs font-semibold text-slate-600">Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {auditLogs.slice(0, 10).map((log) => (
-                    <tr key={log.id} className="border-t hover:bg-slate-50">
-                      <td className="p-3 text-xs text-slate-600">
-                        {new Date(log.recorded_at || log.created_date).toLocaleString('es-ES', {
-                          dateStyle: 'short',
-                          timeStyle: 'short'
-                        })}
-                      </td>
-                      <td className="p-3 text-xs font-mono text-slate-700">{log.super_admin_email}</td>
-                      <td className="p-3">
-                        <Badge variant="outline" className="text-xs">{log.action}</Badge>
-                      </td>
-                      <td className="p-3 text-xs text-slate-700">{log.target_organization_name || 'N/A'}</td>
-                      <td className="p-3 text-xs text-slate-600">{log.context || '-'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>}
-          </CardContent>
-        </Card>
-      )}
+      {showSection('audit') && <AuditPanel logs={auditLogs}/> }
 
       {showSection('organizations') && <>
       {/* Filters & Search */}
@@ -1153,7 +1114,7 @@ function SaasContent() {
       </div>
       </div>
 
-      {manageOrg && <TenantManageDialog key={`${manageOrg.id}:${manageInitialTab}`} organization={manageOrg} initialTab={manageInitialTab} onClose={() => setManageOrg(null)} />}
+      {manageOrg && <TenantManageDialog key={`${manageOrg.id}:${manageInitialTab}`} organization={manageOrg} initialTab={manageInitialTab} onClose={() => setManageOrg(null)} onEnterContext={()=>handleImpersonate(manageOrg)} />}
     </>
   );
 }

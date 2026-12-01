@@ -9,7 +9,7 @@ export function quoteConversionError(quote) {
   return null;
 }
 export function quoteSaleState(quote) {
-  return { cotizacion_origen: quote, carrito: quote.items.map(item => ({ ...item, tipo: item.tipo || 'producto', referencia_id: item.referencia_id || null })), cliente_id: quote.cliente_id, orden_trabajo_id: quote.orden_trabajo_id };
+  return { tipo_concepto: quote.orden_trabajo_id?'reparacion':'venta_producto', origen_venta:quote.orden_trabajo_id?'taller':'tienda', cotizacion_origen: quote, carrito: quote.items.map(item => ({ ...item, tipo: item.tipo || 'producto', referencia_id: item.referencia_id || null })), cliente_id: quote.cliente_id, orden_trabajo_id: quote.orden_trabajo_id };
 }
 export function confirmedSale(response, organizationId, branchId) {
   const result = response?.data;
@@ -26,4 +26,16 @@ export function createAttemptCategoryLoader(load) {
     if (!pending.has(id)) pending.set(id, Promise.resolve().then(() => load(id)));
     return pending.get(id);
   };
+}
+
+export function calculatePosTotals(items){
+ const round=n=>Math.round((n+Number.EPSILON)*100)/100;
+ let subtotal=0,descuento_total=0;
+ for(const item of items){
+ const gross=round(Number(item.cantidad)*Number(item.precio_unitario));
+ const discount=round(gross*Number(item.descuento_porcentaje||0)/100);
+ subtotal=round(subtotal+round(gross-discount));descuento_total=round(descuento_total+discount);
+ }
+ const impuesto=round(subtotal*.13);
+ return {subtotal,descuento_total,impuesto,total:round(subtotal+impuesto)};
 }

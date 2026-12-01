@@ -164,7 +164,7 @@ function getUserDataField(user, field) {
   return user?.data?.[field] ?? user?.[field] ?? null;
 }
 function isCanonicalSuperAdmin(user) {
-  return user?.role === "admin";
+  return user?.role === "admin" && getUserDataField(user, "is_super_admin") === true;
 }
 async function loadActiveOrganization(base44, organizationId) {
   if (!organizationId) return null;
@@ -196,11 +196,11 @@ async function loadCanonicalMemberships(base44, user) {
 }
 async function resolveIdentitySnapshot(base44, user) {
   if (!user?.id) return { ok: false, status: 401, error: "No autenticado" };
-  const isSuperAdmin = isCanonicalSuperAdmin(user);
-  const memberships = isSuperAdmin ? [] : await loadCanonicalMemberships(base44, user);
+  const memberships = await loadCanonicalMemberships(base44, user);
   const activeMemberships = memberships.filter(
     (account) => account.user_id === user.id && account.organization_id && isCanonicalActiveUserAccount(account)
   );
+  const isSuperAdmin = isCanonicalSuperAdmin(user) && activeMemberships.length === 0;
   const pendingInvitations = memberships.filter(
     (account) => account.user_email === user.email && account.organization_id && account.status === "invited" && (!account.user_id || account.user_id === user.id)
   );
@@ -443,7 +443,7 @@ async function resolvePendingGates(base44, { orgId, subjectId, saleId: saleId2, 
   const correlationKey = buildCorrelationKey(GATE_SUBJECT_TYPE, subjectId, GATE_WAIT_REASON);
   const pending = await base44.asServiceRole.entities.WorkflowGate.filter(
     { organization_id: orgId, correlation_key: correlationKey, status: "PENDING" },
-    '-created_date', 10
+    10
   );
   const resolved = [];
   for (const gate of pending || []) {
@@ -493,7 +493,7 @@ Deno.serve(async (req) => {
   const ventas = await base44.asServiceRole.entities.Venta.filter({
     id: sale_id,
     organization_id: orgId
-  }, '-created_date', 1);
+  }, 1);
   if (!ventas || ventas.length === 0) {
     return Response.json({ error: `Venta "${sale_id}" no encontrada en esta organizaci\xF3n` }, { status: 404 });
   }
@@ -528,7 +528,7 @@ Deno.serve(async (req) => {
   const ordenes = await base44.asServiceRole.entities.OrdenTrabajo.filter({
     id: referencia_ot_id,
     organization_id: orgId
-  }, '-created_date', 1);
+  }, 1);
   if (!ordenes || ordenes.length === 0) {
     console.warn(`[processPostSaleActions] OT "${referencia_ot_id}" no encontrada. Venta: ${sale_id}`);
     return Response.json({
@@ -549,7 +549,7 @@ Deno.serve(async (req) => {
     orden_trabajo_id: referencia_ot_id,
     tipo: tipoEvento,
     sale_id
-  }, '-created_date', 1);
+  }, 1);
   const yaExiste = existingEvents && existingEvents.length > 0;
   if (!yaExiste) {
     try {
@@ -654,6 +654,7 @@ Deno.serve(async (req) => {
           newStatus: estadoDestino,
           observacion: `Desbloqueo autom\xE1tico post-venta \u2014 tipo: ${tipo_concepto}, venta: ${sale_id}`
         });
+        if (transitionResult?.data?.success !== true) throw new Error("Transici\xF3n postventa no confirmada");
         resultado.lifecycle_transition = {
           success: true,
           previous_status: estadoActual,

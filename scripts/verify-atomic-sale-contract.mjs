@@ -180,7 +180,7 @@ function createScenario({ stock = 10, failure = null, preload = false, postSaleF
           throw new Error('simulated post-sale timeout');
         }
         const sale = collections.Venta.find(record => record.id === sale_id);
-        if (!sale?.referencia_ot_id) return { data: { success: true } };
+        if (!sale?.referencia_ot_id) return { data: { success: true,data:{sale_id,referencia_ot_id:null} } };
         if (!collections.OTEvent.some(event => event.sale_id === sale_id)) {
           collections.OTEvent.push({
             id: `event-${collections.OTEvent.length + 1}`,
@@ -195,7 +195,7 @@ function createScenario({ stock = 10, failure = null, preload = false, postSaleF
           ot.estado = 'EN_REPARACION';
           metrics.transitions += 1;
         }
-        return { data: { success: true } };
+        return { data: { success: true,data:{sale_id,referencia_ot_id:sale.referencia_ot_id,ot_event_created:true,lifecycle_transition:{success:true}} } };
       },
     },
   };

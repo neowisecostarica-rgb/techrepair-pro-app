@@ -1281,7 +1281,7 @@ function getUserDataField(user, field) {
   return user?.data?.[field] ?? user?.[field] ?? null;
 }
 function isCanonicalSuperAdmin(user) {
-  return user?.role === "admin";
+  return user?.role === "admin" && getUserDataField(user, "is_super_admin") === true;
 }
 async function loadActiveOrganization(base44, organizationId) {
   if (!organizationId) return null;
@@ -1313,11 +1313,11 @@ async function loadCanonicalMemberships(base44, user) {
 }
 async function resolveIdentitySnapshot(base44, user) {
   if (!user?.id) return { ok: false, status: 401, error: "No autenticado" };
-  const isSuperAdmin = isCanonicalSuperAdmin(user);
-  const memberships = isSuperAdmin ? [] : await loadCanonicalMemberships(base44, user);
+  const memberships = await loadCanonicalMemberships(base44, user);
   const activeMemberships = memberships.filter(
     (account) => account.user_id === user.id && account.organization_id && isCanonicalActiveUserAccount(account)
   );
+  const isSuperAdmin = isCanonicalSuperAdmin(user) && activeMemberships.length === 0;
   const pendingInvitations = memberships.filter(
     (account) => account.user_email === user.email && account.organization_id && account.status === "invited" && (!account.user_id || account.user_id === user.id)
   );
@@ -1969,6 +1969,8 @@ async function resolveAuthoritativeCommercialInput(base44, orgId, input) {
     input.ventaData = {
       ...input.ventaData,
       branch_id: quoteBranchId,
+      origen_venta: quote.orden_trabajo_id ? "taller" : "tienda",
+      tipo_concepto: quote.orden_trabajo_id ? "reparacion" : "venta_producto",
       cliente_id: quote.cliente_id,
       referencia_ot_id: quote.orden_trabajo_id || null,
       cotizacion_id: quote.id,
@@ -2565,8 +2567,8 @@ async function runPostSale(base44, orgId, sale) {
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       const result = unwrapFunctionResult(await base44.functions.invoke("processPostSaleActions", { sale_id: sale.id }));
-      if (result?.success === false) throw new Error(result.error || "Post-procesamiento rechazado");
-      await base44.asServiceRole.entities.Venta.updateMany({
+      if (result?.success !== true || result.data?.sale_id !== sale.id || result.data?.referencia_ot_id !== (sale.referencia_ot_id || null) || sale.referencia_ot_id && (!(result.data.ot_event_created === true || result.data.ot_event_idempotent === true) || result.data.lifecycle_transition?.success === false || result.data.skipped_reason === "ot_no_encontrada" || sale.tipo_concepto === "revision_diagnostico" && result.data.diagnostic_unlock?.success !== true)) throw new Error(result?.error || "Post-procesamiento no confirmado");
+      const completion = await base44.asServiceRole.entities.Venta.updateMany({
         id: sale.id,
         organization_id: orgId,
         estado: "pagada"
@@ -2574,6 +2576,7 @@ async function runPostSale(base44, orgId, sale) {
         $set: { post_sale_status: "COMPLETED", post_sale_completed_at: nowIso() },
         $unset: { post_sale_error: "" }
       });
+      if (completion?.updated !== 1) throw new Error("Postventa: persistencia no confirmada");
       return { completed: true, attempts: attempt };
     } catch (error) {
       lastError = error;
@@ -2590,7 +2593,7 @@ async function runPostSale(base44, orgId, sale) {
 }
 async function loadSaleWithItems(base44, orgId, saleId) {
   const sale = await findOne2(base44.asServiceRole.entities.Venta, { id: saleId, organization_id: orgId });
-  const items = await base44.asServiceRole.entities.VentaItem.filter({ venta_id: saleId }, "created_date", 500);
+  const items = await base44.asServiceRole.entities.VentaItem.filter({ venta_id: saleId, organization_id: orgId }, "created_date", 500);
   return { ...sale, items: items || [] };
 }
 async function rollback(base44, context, mutations, originalError) {

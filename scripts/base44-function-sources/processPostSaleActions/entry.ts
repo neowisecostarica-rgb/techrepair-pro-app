@@ -336,6 +336,7 @@ Deno.serve(async (req) => {
           observacion: `Desbloqueo automático post-venta — tipo: ${tipo_concepto}, venta: ${sale_id}`,
         });
 
+        if(transitionResult?.data?.success!==true)throw new Error('Transición postventa no confirmada');
         resultado.lifecycle_transition = {
           success: true,
           previous_status: estadoActual,

@@ -1,5 +1,5 @@
 import { refreshConfirmedSaleViews } from '@/components/pos/operationalRefresh';
-import { quoteConversionError, confirmedSale, createAttemptCategoryLoader } from '@/components/pos/saleInteraction';
+import { quoteConversionError, confirmedSale, createAttemptCategoryLoader, calculatePosTotals } from '@/components/pos/saleInteraction';
 import { useI18n } from '@/i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -148,7 +148,7 @@ function PuntoVentaContent() {
   // Entrada desde "Cobrar diagnóstico": precargar el servicio estándar para
   // que el administrador llegue a un cobro listo, no a un carrito vacío.
   useEffect(() => {
-    if (tipoConcepto !== 'revision_diagnostico' || carrito.length > 0) return;
+    if (cotizacionOrigen||tipoConcepto !== 'revision_diagnostico' || carrito.length > 0) return;
     const servicioDiagnostico = inventario.find(item =>
       item.tipo_item === 'servicio_diagnostico' || item.sku === 'SERV-DIAG-001'
     );
@@ -432,6 +432,7 @@ function PuntoVentaContent() {
   };
 
   const agregarAlCarrito = async (item, tipo) => {
+    if(cotizacionOrigen||saleConfirmationLock.current)return;
     // P0: Validar stock SOLO para productos físicos (no servicios)
     if (tipo === 'producto') {
       // Cargar categoría para verificar si permite stock
@@ -477,6 +478,7 @@ function PuntoVentaContent() {
   };
 
   const actualizarCantidad = async (referenciaId, cantidad) => {
+    if(cotizacionOrigen||saleConfirmationLock.current)return;
     // P0: Validar stock SOLO para productos físicos (no servicios)
     const itemCarrito = carrito.find(c => c.referencia_id === referenciaId);
     if (itemCarrito?.tipo === 'producto') {
@@ -502,15 +504,11 @@ function PuntoVentaContent() {
   };
 
   const eliminarDelCarrito = (referenciaId) => {
+    if(cotizacionOrigen||saleConfirmationLock.current)return;
     setCarrito(carrito.filter(c => c.referencia_id !== referenciaId));
   };
 
-  const calcularTotales = () => {
-    const subtotal = carrito.reduce((sum, item) => sum + (item.subtotal ?? 0), 0);
-    const impuesto = subtotal * 0.13;
-    const total = subtotal + impuesto;
-    return { subtotal, impuesto, total };
-  };
+  const calcularTotales = () => calculatePosTotals(carrito);
 
   const procesarVenta = async () => {
     if (carrito.length === 0) {
@@ -587,7 +585,7 @@ function PuntoVentaContent() {
       const rows = await base44.entities.CategoriaInventario.filter({ id, organization_id: effectiveOrgId });
       return rows[0];
     });
-    for (const item of carrito) {
+    for (const item of cotizacionOrigen?[]:carrito) {
       if (item.tipo === 'producto') {
         const producto = inventario.find(p => p.id === item.referencia_id);
         if (producto) {
@@ -613,6 +611,7 @@ function PuntoVentaContent() {
       referencia_ot_id: otSeleccionada || null,
       total: totales.total,
       subtotal: totales.subtotal,
+      descuento_total:totales.descuento_total,
       impuesto: totales.impuesto,
       metodo_pago: metodoPago,
       estado: 'pagada',
@@ -852,7 +851,7 @@ function PuntoVentaContent() {
                           size="sm"
                           onClick={() => eliminarDelCarrito(item.referencia_id)}
                           className="text-red-600 hover:text-red-700"
-                          disabled={!!ventaId}
+                          disabled={!!ventaId||!!cotizacionOrigen||isPreparingSale||createVentaMutation.isPending}
                         >
                           <Trash2 className="w-4 h-4" />
                         </Button>
@@ -867,7 +866,7 @@ function PuntoVentaContent() {
                             onChange={(e) => actualizarCantidad(item.referencia_id, parseInt(e.target.value) || 1)}
                             min="1"
                             className="mt-1"
-                            disabled={!!ventaId}
+                            disabled={!!ventaId||!!cotizacionOrigen||isPreparingSale||createVentaMutation.isPending}
                           />
                         </div>
                         <div>
@@ -901,7 +900,7 @@ function PuntoVentaContent() {
               {!ventaId && (
                 <div className="space-y-2">
                   <Label>{t('residual.saleOrigin','Origen de Venta')}</Label>
-                  <Select value={origenVenta} onValueChange={setOrigenVenta}>
+                  <Select value={origenVenta} onValueChange={setOrigenVenta} disabled={!!cotizacionOrigen||isPreparingSale}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
@@ -915,7 +914,7 @@ function PuntoVentaContent() {
 
               <div className="space-y-2">
                 <Label>{t('pos.conceptType','Tipo de Concepto *')}</Label>
-                <Select value={tipoConcepto} onValueChange={setTipoConcepto}>
+                <Select value={tipoConcepto} onValueChange={setTipoConcepto} disabled={!!cotizacionOrigen||isPreparingSale}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -947,7 +946,7 @@ function PuntoVentaContent() {
                     setOtSeleccionada('');
                   }}
                   onRequestCreate={() => setShowCrearCliente(true)}
-                  disabled={!!ventaId}
+                  disabled={!!ventaId||!!cotizacionOrigen||isPreparingSale||createVentaMutation.isPending}
                 />
               </div>
 
@@ -956,7 +955,7 @@ function PuntoVentaContent() {
                 <Select 
                   value={otSeleccionada} 
                   onValueChange={setOtSeleccionada}
-                  disabled={!clienteSeleccionado}
+                  disabled={!clienteSeleccionado||!!cotizacionOrigen||isPreparingSale}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder={clienteSeleccionado ? t('pos.selectClientOT','Selecciona OT del cliente') : t('pos.selectClientFirstOT','Primero selecciona un cliente')} />

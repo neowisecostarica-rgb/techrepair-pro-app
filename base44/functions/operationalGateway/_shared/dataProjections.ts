@@ -93,7 +93,7 @@ export const projectInventoryAdmin = item => pickProjection(item, [...ALLOWLISTS
 
 function projectQuoteItems(items) {
   return Array.isArray(items) ? items.map(item => pickProjection(item, [
-    'id', 'tipo', 'referencia_id', 'descripcion', 'cantidad', 'precio_unitario', 'descuento', 'subtotal', 'total',
+    'id', 'tipo', 'referencia_id', 'descripcion', 'cantidad', 'precio_unitario', 'descuento', 'descuento_porcentaje', 'subtotal', 'total',
   ])) : [];
 }
 

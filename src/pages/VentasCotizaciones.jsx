@@ -1,3 +1,4 @@
+import { confirmedSentQuote } from '@/components/cotizacion/confirmedQuote';
 import { quoteConversionError, quoteSaleState } from '@/components/pos/saleInteraction';
 import { useI18n } from '@/i18n';
 import { formatDateTime, formatDate } from '@/i18n/format';
@@ -98,9 +99,8 @@ function VentasCotizacionesContent() {
         canal_envio: 'link',
       });
       if (!response?.data?.success) throw new Error(response?.data?.error || 'El servidor no confirmó el envío de la cotización');
-      queryClient.invalidateQueries({ queryKey: ['cotizaciones-ventas'] });
-      queryClient.invalidateQueries({ queryKey: ['ordenes'] });
-      const updatedQuote = response.data.cotizacion || response.data.data || { ...cotizacion, estado: 'enviada' };
+      const updatedQuote = confirmedSentQuote(response.data, cotizacion);
+      void Promise.allSettled(['cotizaciones-ventas','cotizaciones','cotizaciones-op','cotizaciones-metricas','ordenes','expediente-ot','expediente-cotizaciones'].map(key=>Promise.resolve().then(()=>queryClient.invalidateQueries({queryKey:[key]}))));
       setCotizacionSeleccionada(updatedQuote);
       try {
         const link = await emitirEnlaceCotizacion(cotizacion.id);
@@ -110,7 +110,7 @@ function VentasCotizacionesContent() {
         toast({ variant: 'destructive', title: 'Cotización preparada; enlace no copiado', description: 'El cambio de estado se guardó, pero no pudimos copiar el enlace. Usá Copiar Link para reintentarlo.' });
       }
     } catch (error) {
-      toast({ variant: 'destructive', title: 'No se pudo preparar la cotización', description: error?.message || 'Volvé a intentarlo.' });
+      toast({ variant: 'destructive', title: 'No se pudo preparar la cotización', description: error?.message === 'QUOTE_SEND_UNCONFIRMED' ? 'Envío no confirmado. Consultá la cotización antes de repetir.' : error?.message || 'Volvé a intentarlo.' });
     } finally {
       quoteActionRef.current = false;
       setSendingQuoteId(null);

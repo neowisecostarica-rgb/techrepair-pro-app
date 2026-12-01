@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {confirmedSentQuote} from '../src/components/cotizacion/confirmedQuote.js';
+import {confirmedCashHistory,confirmedCashDraft} from '../src/components/finanzas/cashDraftConfirmation.js';
+const q={id:'q',organization_id:'o',branch_id:'b',estado:'enviada',enviada_at:'2026-12-01T12:00:00Z'};
+test('quote requires exact scope and sent state',()=>{assert.equal(confirmedSentQuote({success:true,cotizacion:q},q),q);for(const patch of [{id:'x'},{organization_id:'x'},{branch_id:'x'},{estado:'borrador'},{enviada_at:null}])assert.throws(()=>confirmedSentQuote({success:true,cotizacion:{...q,...patch}},q));assert.throws(()=>confirmedSentQuote({success:true},q));});
+const declared={opening:100,extra:0,withdrawals:0,counted:100},row={id:'d',saved_at:'2026-12-01T12:00:00Z',declared};
+const h={ok:true,drafts:[row],limited:false};
+test('cash readback requires same saved ID and declared values',()=>{assert.equal(confirmedCashDraft(h,'d',declared),true);assert.equal(confirmedCashDraft(h,'x',declared),false);assert.equal(confirmedCashDraft(h,'d',{...declared,counted:99}),false);});
+test('cash history rejects malformed or duplicate records',()=>{for(const x of [{ok:true},{...h,drafts:[row,row]},{...h,drafts:[{...row,declared:{...declared,counted:-1}}]},{...h,drafts:[{...row,saved_at:'invalid'}]}])assert.throws(()=>confirmedCashHistory(x));});

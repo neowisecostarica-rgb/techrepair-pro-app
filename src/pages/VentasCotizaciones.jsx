@@ -14,7 +14,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Search, Eye, FileText, CheckCircle2, XCircle, Clock, ArrowRight, ShoppingCart, Plus, Pencil, Send, LinkIcon, Printer } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { resolveCrmQuoteFocus, verifiedCrmQuoteCustomer } from '@/components/cotizacion/crmQuoteFocus';
 import FormularioCotizacion from '@/components/cotizacion/FormularioCotizacion';
 import { descargarDocumentoCotizacion } from '@/components/ventas/descargarDocumentoCotizacion';
 import { useAuthContext } from '@/components/contexts/AuthContext';
@@ -32,7 +33,16 @@ export default function VentasCotizaciones() {
 
 function VentasCotizacionesContent() {
   const { t, locale } = useI18n();
-  const { effectiveOrgId, user, userAccount } = useAuthContext();
+  const { effectiveOrgId, user, userAccount, effectiveRole, authorizationReady, hasCapability } = useAuthContext();
+  const location = useLocation();
+  const rawFocus = location.state?.crmQuoteFocus;
+  const focus = resolveCrmQuoteFocus(rawFocus, { organizationId: effectiveOrgId, userId: user?.id, branchId: userAccount?.branch_id ?? null, role: effectiveRole, authorized: authorizationReady && hasCapability('QUOTE_OPERATIONS') });
+  const focusedCustomerQuery = useQuery({
+    queryKey: ['crm-quote-customer', focus?.organizationId, focus?.userId, focus?.branchId, focus?.role, focus?.clienteId],
+    queryFn: () => base44.entities.Cliente.filter({ id: focus.clienteId, organization_id: focus.organizationId }, '-created_date', 1),
+    enabled: !!focus, retry: false, staleTime: 0, refetchOnMount: 'always',
+  });
+  const focusedCustomer = !focusedCustomerQuery.isFetching && !focusedCustomerQuery.isError ? verifiedCrmQuoteCustomer(focus, focusedCustomerQuery.data) : null;
   const inventoryBranchId = userAccount?.branch_id;
   const inventoryOrganizationWide = userAccount?.role === 'ORG_ADMIN';
   const { data: productosCotizacion = [] } = useQuery({
@@ -59,6 +69,7 @@ function VentasCotizacionesContent() {
   const [filtroEstado, setFiltroEstado] = useState('todas');
   const [showNuevaCotizacion, setShowNuevaCotizacion] = useState(false);
   const [cotizacionEditar, setCotizacionEditar] = useState(null);
+  React.useEffect(() => { setShowNuevaCotizacion(false); setCotizacionEditar(null); setCotizacionSeleccionada(null); }, [effectiveOrgId, user?.id, effectiveRole, userAccount?.branch_id, location.key]);
   const [sendingQuoteId, setSendingQuoteId] = useState(null);
   const quoteActionRef = React.useRef(false);
 
@@ -162,6 +173,7 @@ function VentasCotizacionesContent() {
   };
 
   const cotizacionesFiltradas = cotizaciones.filter(c => {
+    if (rawFocus && (!focusedCustomer || c.cliente_id !== focusedCustomer.id)) return false;
     if (busqueda) {
       const cliente = getClienteName(c.cliente_id).toLowerCase();
       const total = c.total.toString();
@@ -209,6 +221,7 @@ function VentasCotizacionesContent() {
           <p className="text-slate-600">{t('quotes.subtitle','Gestión de cotizaciones comerciales')}</p>
         </div>
         <Button
+          disabled={!!rawFocus && !focusedCustomer}
           onClick={() => {
             setCotizacionEditar(null);
             setShowNuevaCotizacion(true);
@@ -220,6 +233,10 @@ function VentasCotizacionesContent() {
         </Button>
       </div>
 
+      {rawFocus && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3" role="status">
+        <div>{focusedCustomer ? <><strong>{t('quotes.customer','Cliente')}: </strong>{focusedCustomer.nombre_completo}</> : focusedCustomerQuery.isFetching ? t('customers.loading','Cargando expediente del cliente...') : t('customers.loadError','No se pudo cargar el expediente del cliente.')}</div>
+        <Button variant="outline" onClick={() => navigate(createPageUrl('VentasCotizaciones'), { replace: true, state: null })}>{t('quotes.title','Cotizaciones')} · {t('quotes.allStates','Todos los estados')}</Button>
+      </div>}
       <Card className="border border-slate-200 shadow-sm">
         <CardHeader className="border-b border-slate-100">
           <CardTitle className="flex items-center gap-2">
@@ -547,7 +564,7 @@ function VentasCotizacionesContent() {
       </Dialog>
 
       {/* Modal Nueva Cotización */}
-      <Dialog open={showNuevaCotizacion} onOpenChange={(open) => {
+      <Dialog open={showNuevaCotizacion && (!rawFocus || !!focusedCustomer)} onOpenChange={(open) => {
         setShowNuevaCotizacion(open);
         if (!open) setCotizacionEditar(null);
       }}>
@@ -557,7 +574,7 @@ function VentasCotizacionesContent() {
           </DialogHeader>
           
           <FormularioCotizacion
-            clienteId={null}
+            clienteId={cotizacionEditar ? null : focusedCustomer?.id ?? null}
             ordenTrabajoId={null}
             user={user}
             userAccount={userAccount}

@@ -14,6 +14,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Plus, Search, UserPlus, Phone, Mail, ArrowRight } from 'lucide-react';
 import { crmQueryKeys, invokeCrm } from '@/api/crm';
 import { useToast } from '@/components/ui/use-toast';
+import { useNavigate } from 'react-router-dom';
+import { createPageUrl } from '@/utils';
 
 export default function CRM() {
   const { t } = useI18n();
@@ -27,7 +29,8 @@ export default function CRM() {
 function CRMContent() {
   const { t } = useI18n();
   const { toast } = useToast();
-  const { effectiveOrgId, effectiveRole, status } = useAuthContext();
+  const { effectiveOrgId, effectiveRole, status, user, userAccount, hasCapability, authorizationReady } = useAuthContext();
+  const navigate = useNavigate();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingLead, setEditingLead] = useState(null);
@@ -268,7 +271,12 @@ function CRMContent() {
                         <p className="text-sm text-slate-500 mt-2">{lead.notes}</p>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {lead.converted_to_cliente_id && user?.id && effectiveOrgId && authorizationReady && hasCapability('QUOTE_OPERATIONS') && (
+                        <Button size="sm" variant="outline" onClick={() => navigate(createPageUrl('VentasCotizaciones'), { state: { crmQuoteFocus: { clienteId: lead.converted_to_cliente_id, organizationId: effectiveOrgId, userId: user.id, branchId: userAccount?.branch_id ?? null, role: effectiveRole } } })}>
+                          {t('quotes.title','Cotizaciones')} <ArrowRight className="w-4 h-4 ml-1" />
+                        </Button>
+                      )}
                       {!lead.converted_to_cliente_id && lead.status !== 'won' && (
                         <>
                           <Select

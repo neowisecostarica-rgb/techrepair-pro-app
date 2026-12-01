@@ -17,7 +17,7 @@ Deno.serve(async req=>{
  const scope={organization_id:auth.organizationId,branch_id:b.branch_id,business_date:b.business_date};
  if(b.action==='read'){
  const rows=await svc.CashCountDraft.filter(scope,'-created_date',20);
- if(!Array.isArray(rows))return reply({error:'Historial no confirmado'},503);
+ if(!Array.isArray(rows)||rows.some(r=>!r?.id||Object.entries(scope).some(([k,v])=>r[k]!==v))||new Set(rows.map(r=>r.id)).size!==rows.length)return reply({error:'Historial no confirmado'},503);
  return reply({ok:true,drafts:rows.map(r=>({id:r.id,saved_at:r.saved_at,declared:r.declared})),limited:rows.length===20});
  }
  if(b.action!=='save')return reply({error:'Solo borradores; cierre no habilitado'},409);
@@ -25,6 +25,10 @@ Deno.serve(async req=>{
  if(!b.declared||keys.some(k=>!Number.isSafeInteger(b.declared[k])||b.declared[k]<0))return reply({error:'Importes inválidos'},422);
  const declared=Object.fromEntries(keys.map(k=>[k,b.declared[k]]));
  const row=await svc.CashCountDraft.create({...scope,declared,actor_id:user.id,saved_at:new Date().toISOString()});
- return row?.id?reply({ok:true,id:row.id}):reply({error:'Guardado no confirmado'},503);
+ if(!row?.id)return reply({error:'Guardado no confirmado'},503);
+ const persisted=await svc.CashCountDraft.filter({...scope,id:row.id},'-created_date',2);
+ const saved=persisted?.[0];
+ if(persisted?.length!==1||saved.id!==row.id||saved.actor_id!==user.id||Object.entries(scope).some(([k,v])=>saved[k]!==v)||keys.some(k=>saved.declared?.[k]!==declared[k]))return reply({error:'Guardado no confirmado'},503);
+ return reply({ok:true,id:saved.id});
  }catch{return reply({error:'No se pudo confirmar el borrador'},503);}
 });

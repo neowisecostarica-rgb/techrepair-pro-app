@@ -80,3 +80,57 @@ export async function appendAtomicAuditLedger(db: LedgerQuery | undefined, input
 }
 
 export const ledgerSqlContract = { insert: INSERT, select: SELECT };
+
+// Same ADR, business-operation reservation lifecycle. Offline adapter only.
+// The caller must compute a canonical fingerprint from authorized context,
+// branch, actor and every effective payload field. No client-supplied receipt.
+const RESERVE = `INSERT INTO trp_operation_ledger
+(organization_id,operation_id,fingerprint,owner_token,state)
+VALUES ($1,$2,$3,$4,'RESERVED')
+ON CONFLICT (organization_id,operation_id) DO NOTHING
+RETURNING fingerprint,owner_token,state,receipt_id`;
+const READ_OPERATION = `SELECT fingerprint,owner_token,state,receipt_id
+FROM trp_operation_ledger WHERE organization_id=$1 AND operation_id=$2`;
+const FINISH = `UPDATE trp_operation_ledger SET state=$5,receipt_id=$6,updated_at=now()
+WHERE organization_id=$1 AND operation_id=$2 AND fingerprint=$3
+AND owner_token=$4 AND state='RESERVED' RETURNING fingerprint,owner_token,state,receipt_id`;
+export const operationLedgerSql = {reserve:RESERVE,read:READ_OPERATION,finish:FINISH};
+type OperationIdentity = {organizationId:string,operationId:string,fingerprint:string};
+const operationParams=(input:OperationIdentity)=>{
+ const org=required(input.organizationId,'organization_id'),key=required(input.operationId,'operation_id');
+ if(!/^[a-f0-9]{64}$/.test(input.fingerprint))throw Error('OPERATION_FINGERPRINT_INVALID');
+ return [org,key,input.fingerprint];
+};
+const validateOperationRow=(row:Record<string,unknown>,fingerprint:string)=>{
+ if(row.fingerprint!==fingerprint)throw Error('OPERATION_ID_COLLISION');
+ if(!['RESERVED','UNCERTAIN','COMMITTED'].includes(String(row.state)))throw Error('OPERATION_LEDGER_INCONSISTENT');
+ if(row.state==='COMMITTED'&&(typeof row.receipt_id!=='string'||!row.receipt_id))throw Error('OPERATION_LEDGER_INCONSISTENT');
+ if(row.state!=='COMMITTED'&&row.receipt_id!=null)throw Error('OPERATION_LEDGER_INCONSISTENT');
+};
+export async function reserveOperation(db:LedgerQuery,input:OperationIdentity){
+ if(!db?.query)throw Error('OPERATION_LEDGER_NOT_CONFIGURED');
+ const params=operationParams(input),token=crypto.randomUUID();
+ // Any ambiguous insert error is propagated; do not acquire authority by retry.
+ const inserted=await db.query(RESERVE,[...params,token]);
+ if(inserted.rows.length>1)throw Error('OPERATION_LEDGER_INCONSISTENT');
+ if(inserted.rows.length===1){
+  const row=inserted.rows[0];validateOperationRow(row,input.fingerprint);
+  if(row.owner_token!==token||row.state!=='RESERVED')throw Error('OPERATION_LEDGER_INCONSISTENT');
+  return {decision:'EXECUTE' as const,ownerToken:token};
+ }
+ const read=await db.query(READ_OPERATION,params.slice(0,2));
+ if(read.rows.length!==1)throw Error('OPERATION_LEDGER_UNAVAILABLE');
+ const row=read.rows[0];validateOperationRow(row,input.fingerprint);
+ return row.state==='COMMITTED'?{decision:'REPLAY' as const,receiptId:row.receipt_id}:{decision:'RECONCILE' as const};
+}
+export async function finishOperation(db:LedgerQuery,input:OperationIdentity,ownerToken:string,verifiedReceiptId:string|null){
+ const params=operationParams(input);
+ if(!/^[a-f0-9-]{36}$/i.test(ownerToken))throw Error('OPERATION_OWNER_INVALID');
+ const receipt=verifiedReceiptId===null?null:required(verifiedReceiptId,'verified_receipt_id');
+ const state=receipt===null?'UNCERTAIN':'COMMITTED';
+ const result=await db.query(FINISH,[...params,ownerToken,state,receipt]);
+ if(result.rows.length!==1)throw Error('OPERATION_FINISH_UNCONFIRMED');
+ const row=result.rows[0];validateOperationRow(row,input.fingerprint);
+ if(row.owner_token!==ownerToken||row.state!==state||row.receipt_id!==receipt)throw Error('OPERATION_FINISH_UNCONFIRMED');
+ return {state,receiptId:receipt};
+}

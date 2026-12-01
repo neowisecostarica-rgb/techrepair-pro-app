@@ -26,3 +26,22 @@ CREATE INDEX IF NOT EXISTS trp_audit_ledger_org_time
 -- A unique constraint, not the SELECT, provides the concurrency guarantee.
 -- Production must also define database permissions, retention, backup, health monitoring,
 -- fail-closed failure policy, and reconciliation of any Base44 read-only mirror.
+
+-- Same ledger architecture: reserve BEFORE a business mutation. The immutable
+-- audit table remains separate from the mutable reservation lifecycle.
+-- DESIGN ONLY. No automatic takeover, expiry, or uncertain-operation replay.
+CREATE TABLE IF NOT EXISTS trp_operation_ledger (
+  organization_id text NOT NULL CHECK (length(organization_id) BETWEEN 1 AND 240),
+  operation_id text NOT NULL CHECK (length(operation_id) BETWEEN 1 AND 240),
+  fingerprint char(64) NOT NULL CHECK (fingerprint ~ '^[0-9a-f]{64}$'),
+  owner_token uuid NOT NULL,
+  state text NOT NULL CHECK (state IN ('RESERVED','COMMITTED','UNCERTAIN')),
+  receipt_id text,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (organization_id, operation_id),
+  CHECK ((state = 'COMMITTED' AND receipt_id IS NOT NULL) OR
+         (state <> 'COMMITTED' AND receipt_id IS NULL))
+);
+-- A RESERVED or UNCERTAIN row blocks replay until independent reconciliation.
+-- receipt_id is a reference to verified durable evidence, never a client payload.
+-- This reservation does not make an external Base44 write atomic with SQL.

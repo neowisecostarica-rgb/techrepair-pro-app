@@ -16,7 +16,7 @@ Deno.serve(async req=>{
  const scope={organization_id:b.organization_id};
  if(b.action==='read'){
  const rows=await svc.AdConfigurationRevision.filter(scope,'-created_date',1);
- if(!Array.isArray(rows))return reply({error:'Configuración no confirmada'},503);
+ if(!Array.isArray(rows)||rows.some(r=>r.organization_id!==scope.organization_id||!r.id))return reply({error:'Configuración no confirmada'},503);
  return reply({ok:true,configuration:rows[0]?.configuration??null,active:false});
  }
  if(b.action!=='save')return reply({error:'Acción inválida'},400);
@@ -24,6 +24,10 @@ Deno.serve(async req=>{
  if(!v||typeof v.requested!=='boolean'||Object.keys(formats).some(k=>typeof v.placements?.[k]?.enabled!=='boolean'||!formats[k].includes(v.placements[k].format)))return reply({error:'Configuración inválida'},422);
  const configuration={requested:v.requested,placements:Object.fromEntries(Object.keys(formats).map(k=>[k,{enabled:v.placements[k].enabled,format:v.placements[k].format}]))};
  const r=await svc.AdConfigurationRevision.create({...scope,configuration,actor_id:user.id,saved_at:new Date().toISOString()});
- return r?.id?reply({ok:true,id:r.id,active:false}):reply({error:'Guardado no confirmado'},503);
+ if(!r?.id)return reply({error:'Guardado no confirmado'},503);
+ const persisted=await svc.AdConfigurationRevision.filter({...scope,id:r.id},'-created_date',2);
+ const saved=persisted?.[0];
+ if(persisted?.length!==1||saved.id!==r.id||saved.organization_id!==scope.organization_id||saved.actor_id!==user.id||saved.configuration?.requested!==configuration.requested||Object.keys(formats).some(k=>saved.configuration?.placements?.[k]?.enabled!==configuration.placements[k].enabled||saved.configuration?.placements?.[k]?.format!==configuration.placements[k].format))return reply({error:'Guardado no confirmado'},503);
+ return reply({ok:true,id:saved.id,active:false});
  }catch{return reply({error:'Operación no confirmada'},503);}
 });

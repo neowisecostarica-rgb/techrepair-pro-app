@@ -2,6 +2,10 @@
 export const saasMessages = {
   es: {
     saas: {
+      certLocked: "Bloqueado",
+      certAdminQa: "QA administrativo",
+      certCertified: "Certificado",
+      certRegistryPending: "Registro de servidor pendiente",
       effectiveContracts: "Licencias y capacidades efectivas",
       contractSeparation: "Los cuatro planes ofertados no equivalen automáticamente a los paquetes actuales. No se migran licencias ni se aplican límites del catálogo desde esta vista.",
       selectOrg: "Seleccionar organización",
@@ -148,6 +152,10 @@ export const saasMessages = {
   },
   en: {
     saas: {
+      certLocked: "Locked",
+      certAdminQa: "Administrative QA",
+      certCertified: "Certified",
+      certRegistryPending: "Server registry pending",
       effectiveContracts: "Effective licenses and capabilities",
       contractSeparation: "The four offers do not automatically correspond to current packages. This view does not migrate licenses or enforce catalog limits.",
       selectOrg: "Select organization",
@@ -294,6 +302,10 @@ export const saasMessages = {
   },
   pt: {
     saas: {
+      certLocked: "Bloqueado",
+      certAdminQa: "QA administrativo",
+      certCertified: "Certificado",
+      certRegistryPending: "Registro do servidor pendente",
       effectiveContracts: "Licenças e capacidades efetivas",
       contractSeparation: "As quatro ofertas não correspondem automaticamente aos pacotes atuais. Esta tela não migra licenças nem aplica limites do catálogo.",
       selectOrg: "Selecionar organização",
@@ -440,6 +452,10 @@ export const saasMessages = {
   },
   fr: {
     saas: {
+      certLocked: "Bloqué",
+      certAdminQa: "QA administratif",
+      certCertified: "Certifié",
+      certRegistryPending: "Registre serveur en attente",
       effectiveContracts: "Licences et capacités effectives",
       contractSeparation: "Les quatre offres ne correspondent pas automatiquement aux forfaits actuels. Cette vue ne migre pas les licences et n’applique pas les limites du catalogue.",
       selectOrg: "Choisir une organisation",
@@ -586,6 +602,10 @@ export const saasMessages = {
   },
   no: {
     saas: {
+      certLocked: "Låst",
+      certAdminQa: "Administrativ QA",
+      certCertified: "Sertifisert",
+      certRegistryPending: "Serverregister gjenstår",
       effectiveContracts: "Gjeldende lisenser og funksjoner",
       contractSeparation: "De fire tilbudene tilsvarer ikke automatisk dagens pakker. Denne visningen migrerer ikke lisenser eller håndhever kataloggrenser.",
       selectOrg: "Velg organisasjon",

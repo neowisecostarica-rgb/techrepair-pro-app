@@ -1,0 +1,43 @@
+{
+  "name": "CapabilityRelease",
+  "type": "object",
+  "description": "Candidate NEO-CERT-001 release metadata, not entitlement authority. Do not deploy until final QA gate.",
+  "properties": {
+    "capability": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "string"
+    },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "locked",
+        "admin_qa",
+        "certified"
+      ],
+      "default": "locked"
+    },
+    "evidenceId": {
+      "type": "string"
+    },
+    "certifiedBy": {
+      "type": "string"
+    },
+    "certifiedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "capability",
+    "revision",
+    "stage"
+  ],
+  "rls": {
+    "create": false,
+    "read": false,
+    "update": false,
+    "delete": false
+  }
+}

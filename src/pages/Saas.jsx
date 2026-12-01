@@ -147,6 +147,8 @@ function SaasContent() {
   const [manageOrg, setManageOrg] = useState(null);
   const [manageInitialTab, setManageInitialTab] = useState('detalles');
   const [impersonating, setImpersonating] = useState(false);
+  const [commercialBusy,setCommercialBusy]=useState(false);
+  const commercialLock=useRef(false);
 
   // P1: Estado para selects del modal
   const [selectedCountry, setSelectedCountry] = useState('');
@@ -185,6 +187,7 @@ function SaasContent() {
   const allUserAccounts = adminOverview?.accounts || [];
   const auditLogs = adminOverview?.auditLogs || [];
   const entitlementsByOrg = adminOverview?.entitlements || {};
+  const pilotLocked = org => adminOverview?.pilotByOrg?.[org?.id]?.enabled === true;
 
   const { data: allSucursales, isError: branchesQueryError, isPending: branchesQueryPending, refetch: retryBranchesQuery } = useQuery({
     queryKey: ['all-branches'],
@@ -238,11 +241,13 @@ function SaasContent() {
   });
 
   const handleSuspenderOrg = async () => {
+    if (commercialLock.current || pilotLocked(selectedOrg)) return;
     if (!selectedOrg || !suspendReason.trim()) {
       toast({ variant: 'destructive', title: t('saas.reasonRequired','Motivo requerido'), description: t('saas.reasonRequiredDesc','Explica por qué se suspende la organización antes de continuar.') });
       return;
     }
 
+    commercialLock.current=true; setCommercialBusy(true);
     try {
       await toggleOrgStatusMutation.mutateAsync({
         orgId: selectedOrg.id,
@@ -256,7 +261,7 @@ function SaasContent() {
     } catch (error) {
       console.error('Error suspendiendo org:', error);
       toast({ variant: 'destructive', title: t('saas.suspendError','No se pudo suspender la organización'), description: error?.message || t('saas.actionErrorDesc','Inténtalo nuevamente.') });
-    }
+    } finally { commercialLock.current=false; setCommercialBusy(false); }
   };
 
   const requestReactivarOrg = async (organization) => {
@@ -265,11 +270,13 @@ function SaasContent() {
   };
 
   const handleChangePlan = async () => {
+    if (commercialLock.current || pilotLocked(selectedOrg)) return;
     if (!selectedOrg || !newPaquete) {
       toast({ variant: 'destructive', title: t('saas.selectPackage','Selecciona un paquete'), description: t('saas.selectPackageDesc','Elige el paquete comercial antes de aplicar cambios.') });
       return;
     }
     
+    commercialLock.current=true; setCommercialBusy(true);
     try {
       await adminSetIdentityEntitlement(selectedOrg.id, {
         package_id: newPaquete,
@@ -286,18 +293,19 @@ function SaasContent() {
     } catch (error) {
       console.error('Error cambiando entitlement:', error);
       toast({ variant: 'destructive', title: t('saas.packageChangeError','No se pudo cambiar el paquete'), description: error?.message || t('saas.actionErrorDesc','Inténtalo nuevamente.') });
-    }
+    } finally { commercialLock.current=false; setCommercialBusy(false); }
   };
 
 
   const handleCommercialLifecycle = async () => {
-    if (!selectedOrg) return;
+    if (!selectedOrg || commercialLock.current || pilotLocked(selectedOrg)) return;
+    commercialLock.current=true; setCommercialBusy(true);
     try {
       await adminSetIdentityCommercialLifecycle(selectedOrg.id, { billing_status: newBillingStatus, license_status: newLicenseStatus, cancel_at_period_end: cancelAtPeriodEnd });
       queryClient.invalidateQueries({ queryKey: ['identity', 'admin-overview'] });
       toast({ title: t('saas.lifecycleUpdated','Ciclo comercial actualizado'), description: t('saas.lifecycleUpdatedDesc','Facturación y licencia quedaron actualizadas sin alterar por sí solas el acceso operativo.') });
       setShowLifecycleModal(false); setSelectedOrg(null); setCancelAtPeriodEnd(false);
-    } catch (error) { toast({ variant: 'destructive', title: t('saas.lifecycleError','No se pudo actualizar el ciclo comercial'), description: error?.message || t('saas.actionErrorDesc','Inténtalo nuevamente.') }); }
+    } catch (error) { toast({ variant: 'destructive', title: t('saas.lifecycleError','No se pudo actualizar el ciclo comercial'), description: error?.message || t('saas.actionErrorDesc','Inténtalo nuevamente.') }); } finally { commercialLock.current=false; setCommercialBusy(false); }
   };
 
   const requestActivateLicense = async (organization) => {
@@ -308,8 +316,9 @@ function SaasContent() {
 
   const executePendingAdminAction = async () => {
     const action = pendingAdminAction;
-    if (!action?.organization) return;
+    if (!action?.organization || commercialLock.current || pilotLocked(action.organization)) return;
     setShowActionConfirm(false);
+    commercialLock.current=true; setCommercialBusy(true);
     try {
       if (action.type === 'reactivate') {
         await toggleOrgStatusMutation.mutateAsync({ orgId: action.organization.id, newStatus: 'active', auditContext: 'Reactivación administrativa confirmada' });
@@ -322,11 +331,12 @@ function SaasContent() {
       toast({ variant: 'destructive', title: action.type === 'reactivate' ? t('saas.reactivateError','No se pudo reactivar la organización') : t('saas.licenseActivateError','No se pudo activar la licencia'), description: error?.message || t('saas.actionErrorDesc','La operación no se completó. Inténtalo nuevamente.') });
     } finally {
       setPendingAdminAction(null);
+      commercialLock.current=false; setCommercialBusy(false);
     }
   };
 
   const handleImpersonate = async (organization, destination = '/') => {
-    if (impersonating) return;
+    if (impersonating || pilotLocked(organization)) return;
     setImpersonating(true);
     try {
       await startIdentityImpersonation(organization.id);
@@ -655,8 +665,8 @@ function SaasContent() {
                     const packageName = entitlement?.package_id || '—';
                     const entitlementSource = entitlement?.source || 'legacy_fallback';
                     const billingStatus = entitlement?.billing_status || '—';
-                    const billingInterval = entitlement?.billing_interval || 'monthly';
-                    const licenseStatus = entitlement?.license_status || (entitlementSource === 'legacy_compatibility' ? 'active' : 'pending');
+                    const billingInterval = entitlement?.billing_interval || '—';
+                    const licenseStatus = entitlement?.license_status || '—';
                     const renewalAt = entitlement?.renewal_at || entitlement?.current_period_end || null;
                     const partner = partnersVerified ? partners.find(p => p.id === org.partner_id) : null;
                     const provisioningReady = org.provisioning_status === 'READY';
@@ -741,7 +751,7 @@ function SaasContent() {
                                 <DropdownMenuItem onClick={() => { setManageInitialTab('detalles'); setManageOrg(org); }}>
                                   <Building2 className="w-4 h-4 mr-2" />Gestionar tenant
                                 </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => {
+                                <DropdownMenuItem disabled={pilotLocked(org)||commercialBusy} onClick={() => {
                                   setSelectedOrg(org);
                                   setNewPaquete(entitlementsByOrg[org.id]?.package_id || 'core');
                                   setNewBillingInterval(entitlementsByOrg[org.id]?.billing_interval || 'monthly');
@@ -751,22 +761,22 @@ function SaasContent() {
                                   Plan y facturación
                                 </DropdownMenuItem>
                                 {entitlementSource === 'explicit_policy' && (
-                                  <DropdownMenuItem onClick={() => { setSelectedOrg(org); setNewBillingStatus(billingStatus); setNewLicenseStatus(licenseStatus); setCancelAtPeriodEnd(Boolean(entitlement?.cancel_at_period_end)); setShowLifecycleModal(true); }}>
+                                  <DropdownMenuItem disabled={pilotLocked(org)||commercialBusy} onClick={() => { setSelectedOrg(org); setNewBillingStatus(billingStatus); setNewLicenseStatus(licenseStatus); setCancelAtPeriodEnd(Boolean(entitlement?.cancel_at_period_end)); setShowLifecycleModal(true); }}>
                                     Ciclo comercial
                                   </DropdownMenuItem>
                                 )}
                                 {licenseStatus !== 'active' && entitlementSource === 'explicit_policy' && (
-                                  <DropdownMenuItem onClick={() => requestActivateLicense(org)}>
+                                  <DropdownMenuItem disabled={pilotLocked(org)||commercialBusy} onClick={() => requestActivateLicense(org)}>
                                     Activar licencia
                                   </DropdownMenuItem>
                                 )}
                                 <DropdownMenuSeparator />
                                 {org.status === 'active' ? (
-                                  <DropdownMenuItem className="text-red-600" onClick={() => { setSelectedOrg(org); setShowSuspenderModal(true); }}>
+                                  <DropdownMenuItem disabled={pilotLocked(org)||commercialBusy} className="text-red-600" onClick={() => { setSelectedOrg(org); setShowSuspenderModal(true); }}>
                                     Suspender
                                   </DropdownMenuItem>
                                 ) : (
-                                  <DropdownMenuItem className="text-green-600" onClick={() => requestReactivarOrg(org)}>
+                                  <DropdownMenuItem disabled={pilotLocked(org)||commercialBusy} className="text-green-600" onClick={() => requestReactivarOrg(org)}>
                                     Reactivar
                                   </DropdownMenuItem>
                                 )}
@@ -848,7 +858,7 @@ function SaasContent() {
             <div><Label>{t('saas.licenseStatus','Estado de licencia')}</Label><select value={newLicenseStatus} onChange={e=>setNewLicenseStatus(e.target.value)} className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2"><option value="pending">Pendiente</option><option value="active">Activa</option><option value="grace">Gracia</option><option value="suspended">Suspendida</option><option value="revoked">Revocada</option><option value="expired">Vencida</option></select></div>
             <label className="flex items-start gap-3 rounded-lg border border-slate-200 p-3 text-sm"><input type="checkbox" checked={cancelAtPeriodEnd} onChange={e=>setCancelAtPeriodEnd(e.target.checked)} className="mt-1"/><span><strong>{t('closure.cancelPeriodEnd','Cancelar al final del período')}</strong><span className="mt-1 block text-xs text-slate-500">{t('closure.cancelPeriodHelp','Registra la intención comercial. No suspende por sí sola el acceso operativo de la organización.')}</span></span></label>
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Facturación, licencia y acceso operativo son estados distintos. Para bloquear el acceso usa Suspender organización.</div>
-            <div className="flex justify-end gap-3"><Button variant="outline" onClick={()=>setShowLifecycleModal(false)}>{t('residual.cancel','Cancelar')}</Button><Button onClick={handleCommercialLifecycle} className="bg-teal-700 hover:bg-teal-800">{t('residual.saveCycle','Guardar ciclo')}</Button></div>
+            <div className="flex justify-end gap-3"><Button variant="outline" onClick={()=>setShowLifecycleModal(false)}>{t('residual.cancel','Cancelar')}</Button><Button disabled={commercialBusy || pilotLocked(selectedOrg)} onClick={handleCommercialLifecycle} className="bg-teal-700 hover:bg-teal-800">{t('residual.saveCycle','Guardar ciclo')}</Button></div>
           </div>
         </DialogContent>
       </Dialog>
@@ -893,7 +903,7 @@ function SaasContent() {
                 Cancelar
               </Button>
               <Button
-                onClick={handleSuspenderOrg}
+                disabled={commercialBusy || pilotLocked(selectedOrg)} onClick={handleSuspenderOrg}
                 className="bg-red-600 hover:bg-red-700"
                 disabled={!suspendReason.trim()}
               >
@@ -918,7 +928,7 @@ function SaasContent() {
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Revisa la organización antes de confirmar. Esta acción afecta su estado administrativo.</div>
             <div className="flex justify-end gap-3">
               <Button variant="outline" onClick={() => { setShowActionConfirm(false); setPendingAdminAction(null); }}>{t('residual.cancel','Cancelar')}</Button>
-              <Button onClick={executePendingAdminAction} className="bg-teal-700 hover:bg-teal-800">Confirmar</Button>
+              <Button disabled={commercialBusy || pilotLocked(pendingAdminAction?.organization)} onClick={executePendingAdminAction} className="bg-teal-700 hover:bg-teal-800">Confirmar</Button>
             </div>
           </div>
         </DialogContent>
@@ -983,7 +993,7 @@ function SaasContent() {
                 Cancelar
               </Button>
               <Button
-                onClick={handleChangePlan}
+                disabled={commercialBusy || pilotLocked(selectedOrg)} onClick={handleChangePlan}
                 className="bg-teal-700 hover:bg-teal-800"
               >
                 Aplicar paquete

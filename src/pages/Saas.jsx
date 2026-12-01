@@ -324,14 +324,14 @@ function SaasContent() {
     }
   };
 
-  const handleImpersonate = async (organization) => {
+  const handleImpersonate = async (organization, destination = '/') => {
     if (impersonating) return;
     setImpersonating(true);
     try {
       await startIdentityImpersonation(organization.id);
       toast({ title: t('saas.enteringContext','Entrando al contexto'), description: `${t('saas.enteringContextDesc','Operando como')} ${organization.name}. ${t('saas.enteringContextDesc2','Usa "Terminar soporte" para salir.')}` });
       // Reload so AuthContext re-fetches with impersonated identity
-      setTimeout(() => { window.location.href = '/'; }, 600);
+      setTimeout(() => { window.location.href = destination; }, 600);
     } catch (error) {
       setImpersonating(false);
       toast({ variant: 'destructive', title: t('saas.impersonateError','No se pudo entrar al contexto'), description: error?.message || t('saas.actionErrorDesc','Inténtalo nuevamente.') });
@@ -1114,7 +1114,7 @@ function SaasContent() {
       </div>
       </div>
 
-      {manageOrg && <TenantManageDialog key={`${manageOrg.id}:${manageInitialTab}`} organization={manageOrg} initialTab={manageInitialTab} onClose={() => setManageOrg(null)} onEnterContext={()=>handleImpersonate(manageOrg)} contextBlocked={adminOverview?.pilotByOrg?.[manageOrg.id]?.enabled === true || impersonating} />}
+      {manageOrg && <TenantManageDialog key={`${manageOrg.id}:${manageInitialTab}`} organization={manageOrg} initialTab={manageInitialTab} onClose={() => setManageOrg(null)} onEnterContext={()=>handleImpersonate(manageOrg, '/Settings')} contextBlocked={adminOverview?.pilotByOrg?.[manageOrg.id]?.enabled === true || impersonating} />}
     </>
   );
 }

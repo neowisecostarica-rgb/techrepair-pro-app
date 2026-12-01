@@ -37,7 +37,7 @@ test('tenant navigation is capability-based and platform navigation is explicit'
   const platformItems = MENU_ITEMS.filter(item => item.platformRoles);
   assert.ok(platformItems.every(item => item.platformRoles.includes('SUPER_ADMIN')));
   assert.deepEqual([...new Set(platformItems.map(item => item.path))], ['Saas', 'AdminReset']);
-  assert.deepEqual(platformItems.filter(item => item.path === 'Saas').map(item => item.hash), ['overview', 'organizations', 'commercial', 'health', 'audit', 'pilot']);
+  assert.deepEqual(platformItems.filter(item => item.path === 'Saas').map(item => item.hash), ['overview', 'activity', 'organizations', 'users', 'commercial', 'advertising', 'certification', 'health', 'audit', 'pilot']);
 });
 
 test('Mi Dia follows declared technical, financial or sales capabilities', () => {

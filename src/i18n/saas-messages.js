@@ -2,6 +2,8 @@
 export const saasMessages = {
   es: {
     saas: {
+      auditFrom: 'Desde',
+      auditTo: 'Hasta',
       navCertification: "Certificación",
       certIntro: "Seguimiento de QA administrativo. No existe aún un registro canónico de certificaciones conectado; ninguna capacidad se habilita desde esta vista.",
       certGates: "Evidencia requerida",
@@ -139,6 +141,8 @@ export const saasMessages = {
   },
   en: {
     saas: {
+      auditFrom: 'From',
+      auditTo: 'To',
       navCertification: "Certification",
       certIntro: "Administrative QA tracking. No canonical certification registry is connected yet; this view does not enable capabilities.",
       certGates: "Evidence required",
@@ -276,6 +280,8 @@ export const saasMessages = {
   },
   pt: {
     saas: {
+      auditFrom: 'De',
+      auditTo: 'Até',
       navCertification: "Certificação",
       certIntro: "Acompanhamento de QA administrativo. Nenhum registro canônico de certificação conectado; esta tela não habilita capacidades.",
       certGates: "Evidências necessárias",
@@ -413,6 +419,8 @@ export const saasMessages = {
   },
   fr: {
     saas: {
+      auditFrom: 'Du',
+      auditTo: 'Au',
       navCertification: "Certification",
       certIntro: "Suivi du QA administratif. Aucun registre canonique de certification connecté ; cette vue n’active aucune capacité.",
       certGates: "Preuves requises",
@@ -550,6 +558,8 @@ export const saasMessages = {
   },
   no: {
     saas: {
+      auditFrom: 'Fra',
+      auditTo: 'Til',
       navCertification: "Sertifisering",
       certIntro: "Administrativ QA-oppfølging. Intet kanonisk sertifiseringsregister er tilkoblet; denne visningen aktiverer ingen funksjoner.",
       certGates: "Påkrevd dokumentasjon",

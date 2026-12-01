@@ -542,16 +542,17 @@ const tests = [
     },
   },
   {
-    name: 'impersonating SUPER_ADMIN executes with tenant-scoped ORG_ADMIN authority',
+    name: 'unverified SUPER_ADMIN impersonation is denied before assignment',
     async run() {
       const scenario = createScenario({
         superAdmin: true,
         workOrder: { id: 'ot-1', estado: 'EN_COLA_REVISION' },
       });
       const { response, body } = await invoke(scenario);
-      assert.equal(response.status, 200);
-      assert.equal(body.operation, 'INITIAL_ASSIGNMENT');
-      assert.equal(scenario.workOrders[0].estado, 'ASIGNADA');
+      assert.equal(response.status, 403);
+      assert.notEqual(body.operation, 'INITIAL_ASSIGNMENT');
+      assert.equal(scenario.workOrders[0].estado, 'EN_COLA_REVISION');
+      assert.equal(scenario.events.length, 0);
     },
   },
 ];

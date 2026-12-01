@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
 import { adminListIdentityAccounts, adminListIdentityBranches, adminUpdateIdentityOrganization } from '@/api/identity';
@@ -10,6 +10,13 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/components/ui/use-toast';
 import { Building2, Users, MapPin, Save, Plus, Power, RotateCcw } from 'lucide-react';
+
+async function confirmedCommand(name, payload) {
+  const response = await base44.functions.invoke(name, payload);
+  const result = response?.data ?? response;
+  if (result?.success !== true) throw new Error(result?.error || 'Operación no confirmada. Consultá el estado antes de repetir.');
+  return result;
+}
 
 const ROLES = [
   { value: 'ORG_ADMIN', label: 'Administrador' },
@@ -55,28 +62,31 @@ export default function TenantManageDialog({ organization, onClose, initialTab =
   });
 
   const inviteMutation = useMutation({
-    mutationFn: (/** @type {Record<string, any>} */ data) => base44.functions.invoke('manageOrgUser', { action: 'invite', organizationId: organization.id, data }),
+    mutationFn: (/** @type {Record<string, any>} */ data) => confirmedCommand('manageOrgUser', { action: 'invite', organizationId: organization.id, data }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['identity', 'accounts', organization.id] });
+      queryClient.invalidateQueries({ queryKey: ['identity', 'admin-overview'] });
       toast({ title: 'Invitación enviada' });
     },
     onError: (/** @type {any} */ e) => toast({ variant: 'destructive', title: 'No se pudo invitar', description: e?.data?.error || e?.message }),
   });
 
   const updateAccountMutation = useMutation({
-    mutationFn: (/** @type {{targetAccountId: string, data: Record<string, any>}} */ { targetAccountId, data }) => base44.functions.invoke('manageOrgUser', { action: 'updateAccount', organizationId: organization.id, targetAccountId, data }),
+    mutationFn: (/** @type {{targetAccountId: string, data: Record<string, any>}} */ { targetAccountId, data }) => confirmedCommand('manageOrgUser', { action: 'updateAccount', organizationId: organization.id, targetAccountId, data }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['identity', 'accounts', organization.id] });
+      queryClient.invalidateQueries({ queryKey: ['identity', 'admin-overview'] });
       toast({ title: 'Cuenta actualizada' });
     },
     onError: (/** @type {any} */ e) => toast({ variant: 'destructive', title: 'No se pudo actualizar', description: e?.data?.error || e?.message }),
   });
 
   const branchMutation = useMutation({
-    mutationFn: (/** @type {Record<string, any>} */ data) => base44.functions.invoke('manageBranchLifecycle', { ...data, organization_id: organization.id }).then(r => r?.data ?? r),
+    mutationFn: (/** @type {Record<string, any>} */ data) => confirmedCommand('manageBranchLifecycle', { ...data, organization_id: organization.id }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tenant-branches', organization.id] });
       queryClient.invalidateQueries({ queryKey: ['all-branches'] });
+      queryClient.invalidateQueries({ queryKey: ['identity', 'admin-overview'] });
     },
     onError: (/** @type {any} */ e) => toast({ variant: 'destructive', title: 'No se pudo gestionar la sucursal', description: e?.message }),
   });
@@ -132,12 +142,12 @@ export default function TenantManageDialog({ organization, onClose, initialTab =
 
           {/* Usuarios */}
           <TabsContent value="usuarios">
-            {accountsError || branchesError ? <div role="alert" className="p-3 text-sm">No se pudo consultar usuarios o sucursales. <Button variant="outline" onClick={()=>{retryAccounts();retryBranches()}}>Reintentar</Button></div> : <UserTab accounts={accounts} loading={loadingAccounts || loadingBranches} branches={orgBranches} onInvite={inviteMutation.mutate} onUpdate={updateAccountMutation.mutate} />}
+            {accountsError || branchesError ? <div role="alert" className="p-3 text-sm">No se pudo consultar usuarios o sucursales. <Button variant="outline" onClick={()=>{retryAccounts();retryBranches()}}>Reintentar</Button></div> : <UserTab accounts={accounts} loading={loadingAccounts || loadingBranches} branches={orgBranches} onInvite={inviteMutation.mutateAsync} onUpdate={updateAccountMutation.mutateAsync} busy={inviteMutation.isPending || updateAccountMutation.isPending} />}
           </TabsContent>
 
           {/* Sucursales */}
           <TabsContent value="sucursales">
-            {loadingBranches ? <p role="status">Cargando sucursales…</p> : branchesError ? <div role="alert">No se pudo consultar sucursales. <Button variant="outline" onClick={()=>retryBranches()}>Reintentar</Button></div> : <BranchTab branches={orgBranches} onCreate={branchMutation.mutate} onLifecycle={branchMutation.mutate} />}
+            {loadingBranches ? <p role="status">Cargando sucursales…</p> : branchesError ? <div role="alert">No se pudo consultar sucursales. <Button variant="outline" onClick={()=>retryBranches()}>Reintentar</Button></div> : <BranchTab branches={orgBranches} onCreate={branchMutation.mutateAsync} onLifecycle={branchMutation.mutateAsync} busy={branchMutation.isPending} />}
           </TabsContent>
         </Tabs>
       </DialogContent>
@@ -145,25 +155,39 @@ export default function TenantManageDialog({ organization, onClose, initialTab =
   );
 }
 
-function UserTab({ accounts, loading, branches, onInvite, onUpdate }) {
+function UserTab({ accounts, loading, branches, onInvite, onUpdate, busy }) {
   const [showInvite, setShowInvite] = useState(false);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('TECHNICIAN');
   const [branchId, setBranchId] = useState('');
+  const [pendingChange, setPendingChange] = useState(null);
+  const lock = useRef(false);
+  const activeBranches = branches.filter(b=>b.active === true);
+  const requiresBranch = role !== 'ORG_ADMIN';
 
   if (loading) return <p className="text-sm text-slate-500 p-4">Cargando usuarios...</p>;
 
-  const handleInvite = (e) => {
+  const handleInvite = async (e) => {
     e.preventDefault();
-    onInvite({ user_email: email, role, branch_id: branchId || null });
-    setShowInvite(false); setEmail(''); setRole('TECHNICIAN'); setBranchId('');
+    if (busy || lock.current || (requiresBranch && !activeBranches.some(b=>b.id===branchId))) return;
+    lock.current = true;
+    try { await onInvite({ user_email: email, role, branch_id: branchId || null }); setShowInvite(false); setEmail(''); setRole('TECHNICIAN'); setBranchId(''); }
+    catch { /* mutation displays the error; preserve form */ }
+    finally { lock.current = false; }
+  };
+  const applyChange = async () => {
+    if (!pendingChange || busy || lock.current) return;
+    lock.current = true;
+    try { await onUpdate(pendingChange.payload); setPendingChange(null); }
+    catch { /* refresh and review before a new attempt */ setPendingChange(null); }
+    finally { lock.current = false; }
   };
 
   return (
     <div className="space-y-3">
       <div className="flex justify-between items-center">
         <p className="text-sm text-slate-600">{accounts.length} usuario(s)</p>
-        <Button size="sm" variant="outline" onClick={() => setShowInvite(s => !s)}><Plus className="w-4 h-4 mr-1" />Invitar</Button>
+        <Button size="sm" variant="outline" disabled={busy || !!pendingChange} onClick={() => setShowInvite(s => !s)}><Plus className="w-4 h-4 mr-1" />Invitar</Button>
       </div>
       {showInvite && (
         <form onSubmit={handleInvite} className="grid grid-cols-1 sm:grid-cols-4 gap-2 p-3 bg-slate-50 rounded-lg">
@@ -171,13 +195,14 @@ function UserTab({ accounts, loading, branches, onInvite, onUpdate }) {
           <select value={role} onChange={e => setRole(e.target.value)} className="px-2 py-2 border border-slate-200 rounded-md text-sm">
             {ROLES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
           </select>
-          <select value={branchId} onChange={e => setBranchId(e.target.value)} className="px-2 py-2 border border-slate-200 rounded-md text-sm">
+          <select aria-label="Sucursal" required={requiresBranch} value={branchId} onChange={e => setBranchId(e.target.value)} className="px-2 py-2 border border-slate-200 rounded-md text-sm">
             <option value="">Sin sucursal</option>
-            {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            {activeBranches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
-          <Button type="submit" size="sm" className="bg-teal-700 hover:bg-teal-800">Enviar</Button>
+          <Button type="submit" size="sm" disabled={busy || !!pendingChange || (requiresBranch && !activeBranches.some(b=>b.id===branchId))} className="bg-teal-700 hover:bg-teal-800">Enviar</Button>
         </form>
       )}
+      {pendingChange && <div role="group" aria-label="Confirmar cambio de acceso" className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2"><p className="text-sm font-medium break-all">{pendingChange.label}</p><div className="flex gap-2 flex-wrap"><Button size="sm" disabled={busy} onClick={applyChange}>Confirmar cambio</Button><Button size="sm" variant="outline" disabled={busy} onClick={()=>setPendingChange(null)}>Cancelar</Button></div></div>}
       <div className="space-y-2">
         {accounts.map(a => (
           <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 p-3 border border-slate-200 rounded-lg">
@@ -188,19 +213,20 @@ function UserTab({ accounts, loading, branches, onInvite, onUpdate }) {
             <div className="flex gap-2">
               <select
                 value={a.role}
-                onChange={e => onUpdate({ targetAccountId: a.id, data: { role: e.target.value, branch_id: a.branch_id || null, status: a.status === 'active' ? 'active' : 'invited' } })}
+                aria-label="Rol" disabled={busy || !!pendingChange || !['active','suspended','invited'].includes(a.status)}
+                onChange={e => setPendingChange({ label: `${a.user_email} · ${a.role} → ${e.target.value}`, payload: { targetAccountId: a.id, data: { role: e.target.value, branch_id: a.branch_id || null, status: a.status } } })}
                 className="px-2 py-1 border border-slate-200 rounded text-xs"
               >
                 {ROLES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
               </select>
               {a.status === 'active' ? (
                 <Button size="sm" variant="outline" className="text-xs border-red-300 text-red-600"
-                  onClick={() => onUpdate({ targetAccountId: a.id, data: { role: a.role, branch_id: a.branch_id || null, status: 'suspended' } })}>
+                  disabled={busy || !!pendingChange} onClick={() => setPendingChange({ label: `${a.user_email} · ${a.status} → suspended`, payload: { targetAccountId: a.id, data: { role: a.role, branch_id: a.branch_id || null, status: 'suspended' } } })}>
                   Suspender
                 </Button>
               ) : (
                 <Button size="sm" variant="outline" className="text-xs border-green-300 text-green-600"
-                  onClick={() => onUpdate({ targetAccountId: a.id, data: { role: a.role, branch_id: a.branch_id || null, status: 'active' } })}>
+                  disabled={busy || !!pendingChange} onClick={() => setPendingChange({ label: `${a.user_email} · ${a.status} → active`, payload: { targetAccountId: a.id, data: { role: a.role, branch_id: a.branch_id || null, status: 'active' } } })}>
                   Activar
                 </Button>
               )}
@@ -213,32 +239,48 @@ function UserTab({ accounts, loading, branches, onInvite, onUpdate }) {
   );
 }
 
-function BranchTab({ branches, onCreate, onLifecycle }) {
+function BranchTab({ branches, onCreate, onLifecycle, busy }) {
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [phone, setPhone] = useState('');
+  const createAttempt = useRef(null);
+  const lock = useRef(false);
+  const [pendingBranch, setPendingBranch] = useState(null);
 
-  const handleCreate = (e) => {
+  const handleCreate = async (e) => {
     e.preventDefault();
-    onCreate({ action: 'CREATE', operation_key: `branch_create_${crypto.randomUUID()}`, name, address, phone });
-    setShowCreate(false); setName(''); setAddress(''); setPhone('');
+    if (busy || lock.current) return;
+    const fingerprint = JSON.stringify([name,address,phone]);
+    if (createAttempt.current?.fingerprint !== fingerprint) createAttempt.current = { fingerprint, key: `branch_create_${crypto.randomUUID()}` };
+    lock.current = true;
+    try { await onCreate({ action:'CREATE', operation_key:createAttempt.current.key, name,address,phone }); createAttempt.current=null; setShowCreate(false); setName(''); setAddress(''); setPhone(''); }
+    catch { /* retain form and key for the same command */ }
+    finally { lock.current=false; }
+  };
+  const applyLifecycle = async () => {
+    if (!pendingBranch || busy || lock.current) return;
+    lock.current=true;
+    try { await onLifecycle(pendingBranch.payload); setPendingBranch(null); }
+    catch { /* keep the same operation key; operator may cancel */ }
+    finally { lock.current=false; }
   };
 
   return (
     <div className="space-y-3">
       <div className="flex justify-between items-center">
         <p className="text-sm text-slate-600">{branches.length} sucursal(es)</p>
-        <Button size="sm" variant="outline" onClick={() => setShowCreate(s => !s)}><Plus className="w-4 h-4 mr-1" />Crear</Button>
+        <Button size="sm" variant="outline" disabled={busy || !!pendingBranch} onClick={() => setShowCreate(s => !s)}><Plus className="w-4 h-4 mr-1" />Crear</Button>
       </div>
       {showCreate && (
         <form onSubmit={handleCreate} className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-3 bg-slate-50 rounded-lg">
           <Input placeholder="Nombre *" value={name} onChange={e => setName(e.target.value)} required />
           <Input placeholder="Dirección" value={address} onChange={e => setAddress(e.target.value)} />
           <Input placeholder="Teléfono" value={phone} onChange={e => setPhone(e.target.value)} />
-          <div className="sm:col-span-3"><Button type="submit" size="sm" className="bg-teal-700 hover:bg-teal-800">Crear sucursal</Button></div>
+          <div className="sm:col-span-3"><Button type="submit" size="sm" disabled={busy || !!pendingBranch} className="bg-teal-700 hover:bg-teal-800">Crear sucursal</Button></div>
         </form>
       )}
+      {pendingBranch && <div role="group" aria-label="Confirmar cambio de sucursal" className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2"><p className="text-sm font-medium">{pendingBranch.label} · {pendingBranch.payload.action==='DEACTIVATE'?'Desactivar':'Reactivar'}</p><div className="flex gap-2"><Button size="sm" disabled={busy} onClick={applyLifecycle}>Confirmar cambio</Button><Button size="sm" variant="outline" disabled={busy} onClick={()=>setPendingBranch(null)}>Cancelar</Button></div></div>}
       <div className="space-y-2">
         {branches.map(b => (
           <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 p-3 border border-slate-200 rounded-lg">
@@ -248,12 +290,12 @@ function BranchTab({ branches, onCreate, onLifecycle }) {
             </div>
             {b.active ? (
               <Button size="sm" variant="outline" className="text-xs border-red-300 text-red-600"
-                onClick={() => onLifecycle({ action: 'DEACTIVATE', branch_id: b.id, operation_key: `branch_deact_${crypto.randomUUID()}` })}>
+                disabled={busy || !!pendingBranch} onClick={() => setPendingBranch({ label: b.name, payload: { action: 'DEACTIVATE', branch_id: b.id, operation_key: `branch_deact_${crypto.randomUUID()}` } })}>
                 <Power className="w-3 h-3 mr-1" />Desactivar
               </Button>
             ) : (
               <Button size="sm" variant="outline" className="text-xs border-green-300 text-green-600"
-                onClick={() => onLifecycle({ action: 'REACTIVATE', branch_id: b.id, operation_key: `branch_react_${crypto.randomUUID()}` })}>
+                disabled={busy || !!pendingBranch} onClick={() => setPendingBranch({ label: b.name, payload: { action: 'REACTIVATE', branch_id: b.id, operation_key: `branch_react_${crypto.randomUUID()}` } })}>
                 <RotateCcw className="w-3 h-3 mr-1" />Reactivar
               </Button>
             )}

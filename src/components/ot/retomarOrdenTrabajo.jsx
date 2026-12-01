@@ -1,13 +1,14 @@
+import { confirmTechnicalActivity } from './technicalActivityConfirmation';
 import { base44 } from '@/api/base44Client';
 
 /**
- * P0.4 - HELPER ATÓMICO PARA RETOMAR ORDEN DE TRABAJO
+ * P0.4 - HELPER PARA RETOMAR ORDEN DE TRABAJO
  * 
- * Ejecuta TODAS las operaciones necesarias en una sola función atómica:
+ * Ejecuta TODAS las operaciones necesarias mediante el comando existente:
  * - Cambio de estado de atención a ACTIVO
  * - Creación de ActividadTecnica
  * 
- * Previene rate limits y race conditions.
+ * No acredita atomicidad ni concurrencia durable.
  * 
  * @param {Object} params
  * @param {string} params.ordenTrabajoId - ID de la OT a retomar
@@ -30,5 +31,5 @@ export async function retomarOrdenTrabajo({
     correlation_id: crypto.randomUUID(),
   });
   if (response?.data?.error) throw new Error(response.data.error);
-  return response.data.segment;
+  return confirmTechnicalActivity(response?.data, {orderId:ordenTrabajoId,organizationId,technicianId:tecnicoId,action:'RESUME'});
 }

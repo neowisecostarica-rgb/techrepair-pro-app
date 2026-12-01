@@ -1,3 +1,4 @@
+import { confirmTechnicalActivity, selectActiveTechnicalActivity } from '@/components/ot/technicalActivityConfirmation';
 import { useI18n } from '@/i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -57,6 +58,15 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
   
   const [botonesDeshabilitados, setBotonesDeshabilitados] = useState({});
   const [transicionEnCurso, setTransicionEnCurso] = useState(false);
+  const commandLock = useRef(false);
+  const [reconciliationRequired,setReconciliationRequired] = useState(false);
+  const refreshTechnicalViews = async () => {
+    const roots=['mis-ordenes','actividad_activa','ordenes','listWorkOrders','expediente-ot','actividades_tecnicas','diagnosticos'];
+    await Promise.allSettled(roots.map(root=>Promise.resolve().then(()=>queryClient.invalidateQueries({queryKey:[root]}))));
+  };
+  const beginCommand=()=>{if(commandLock.current||reconciliationRequired||ordersError||activityError||ordersFetching||activityFetching)return false;commandLock.current=true;setTransicionEnCurso(true);return true;};
+  const endCommand=()=>{commandLock.current=false;setTransicionEnCurso(false);};
+  const reconcile=async()=>{setReconciliationRequired(true);await refreshTechnicalViews();};
   const [estadosPago, setEstadosPago] = useState({});
   const paymentRefreshRef = useRef({ key: '', at: 0 });
   const [pendingSwitchOT, setPendingSwitchOT] = useState(null);
@@ -65,7 +75,7 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
   // SOT v1: Hoy es la bandeja de ejecución técnica pura.
   // Estados válidos: ASIGNADA, EN_REVISION, EN_REPARACION, PRUEBAS.
   // DIAGNOSTICADA, APROBADA, FINALIZADA, ENTREGADA, CANCELADA → fuera de Hoy.
-  const { data: ordenes = [] } = useQuery({
+  const { data: ordenes = [], isError: ordersError, isFetching: ordersFetching, refetch: refetchOrders } = useQuery({
     queryKey: ['mis-ordenes', user?.id, effectiveOrgId],
     queryFn: () => base44.entities.OrdenTrabajo.filter({
       organization_id: effectiveOrgId,
@@ -125,7 +135,7 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
     enabled: !!effectiveOrgId,
   });
 
-  const { data: actividadActiva } = useQuery({
+  const { data: actividadActiva, isError: activityError, isFetching: activityFetching, refetch: refetchActivity } = useQuery({
     queryKey: ['actividad_activa', user?.id, effectiveOrgId],
     queryFn: () => base44.entities.ActividadTecnica.filter({
       organization_id: effectiveOrgId,
@@ -134,7 +144,8 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
       soft_deleted: false
     }, '-created_date', 10),
     enabled: !!user?.id && !!effectiveOrgId,
-    select: (data) => data[0] || null
+    select: (data) => selectActiveTechnicalActivity(data,effectiveOrgId,user?.id),
+    retry: false
   });
 
   const ordenActiva = ordenes.find(o => o.estado_atencion === 'ACTIVO');
@@ -189,70 +200,41 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
   };
 
   const confirmPausar = async () => {
-    if (!ordenActiva) return;
-    
+    if (!ordenActiva || !beginCommand()) return;
     try {
       const response = await base44.functions.invoke('technicalActivityCommand', {
-        action: 'PAUSE',
-        work_order_id: ordenActiva.id,
-        pause_reason: motivoPausa,
-        reason: observacionesPausa || `Trabajo pausado: ${motivoPausa}`,
-        correlation_id: crypto.randomUUID(),
+        action:'PAUSE',work_order_id:ordenActiva.id,pause_reason:motivoPausa,
+        reason:observacionesPausa||`Trabajo pausado: ${motivoPausa}`,correlation_id:crypto.randomUUID()
       });
-      if (response?.data?.error) throw new Error(response.data.error);
-
-      queryClient.invalidateQueries({ queryKey: ['mis-ordenes'] });
-      queryClient.invalidateQueries({ queryKey: ['actividad_activa'] });
-      setShowPauseModal(false);
-      setObservacionesPausa('');
-    } catch (error) {
-      toast({ variant: 'destructive', title: t('midia.pauseError','No se pudo pausar el trabajo'), description: error.message });
-    }
+      confirmTechnicalActivity(response?.data,{orderId:ordenActiva.id,organizationId:effectiveOrgId,technicianId:user.id,action:'PAUSE'});
+      await refreshTechnicalViews();
+      setShowPauseModal(false);setObservacionesPausa('');
+    } catch(error){
+      await reconcile();
+      toast({variant:'destructive',title:t('midia.pauseError','No se pudo confirmar la pausa'),description:error.message});
+    } finally { endCommand(); }
   };
-
-  const handleRetomar = async (orden) => {
-    if (botonesDeshabilitados[`retomar_${orden.id}`] || transicionEnCurso) return;
-    
-    setBotonesDeshabilitados(prev => ({ ...prev, [`retomar_${orden.id}`]: true }));
-    setTransicionEnCurso(true);
-    
-    try {
-      if (ordenActiva && ordenActiva.id !== orden.id && pendingSwitchOT?.id !== orden.id) {
-        setPendingSwitchOT(orden);
-        setBotonesDeshabilitados(prev => ({ ...prev, [`retomar_${orden.id}`]: false }));
-        setTransicionEnCurso(false);
-        return;
-      }
-      if (ordenActiva && ordenActiva.id !== orden.id) {
-        const pauseResponse = await base44.functions.invoke('technicalActivityCommand', {
-          action: 'PAUSE',
-          work_order_id: ordenActiva.id,
-          pause_reason: 'interrupcion',
-          reason: t('midia.pauseSwitchReason','Trabajo pausado por cambio de OT'),
-          correlation_id: crypto.randomUUID(),
-        });
-        if (pauseResponse?.data?.error) throw new Error(pauseResponse.data.error);
-      }
-
-      await retomarOrdenTrabajo({
-        ordenTrabajoId: orden.id,
-        organizationId: effectiveOrgId,
-        tecnicoId: user.id,
-        tecnicoEmail: user.email
-      });
-
-      await queryClient.invalidateQueries({ queryKey: ['mis-ordenes'] });
-      await queryClient.invalidateQueries({ queryKey: ['actividad_activa'] });
-      await queryClient.invalidateQueries({ queryKey: ['ordenes'] });
-      await queryClient.invalidateQueries({ queryKey: ['expediente-ot', orden.id] });
-      
-      setBotonesDeshabilitados(prev => ({ ...prev, [`retomar_${orden.id}`]: false }));
-      setTransicionEnCurso(false);
-    } catch (error) {
-      toast({ variant: 'destructive', title: t('midia.resumeError','No se pudo retomar el trabajo'), description: error.message });
-      setBotonesDeshabilitados(prev => ({ ...prev, [`retomar_${orden.id}`]: false }));
-      setTransicionEnCurso(false);
+  const handleRetomar = async (orden,confirmedSwitch=false) => {
+    if (commandLock.current || reconciliationRequired || transicionEnCurso) return;
+    if (ordenActiva && ordenActiva.id !== orden.id && !confirmedSwitch) {
+      setPendingSwitchOT(orden);return;
     }
+    if(!beginCommand())return;
+    setBotonesDeshabilitados(prev=>({...prev,[`retomar_${orden.id}`]:true}));
+    try {
+      if(ordenActiva && ordenActiva.id!==orden.id){
+        const pauseResponse=await base44.functions.invoke('technicalActivityCommand',{
+          action:'PAUSE',work_order_id:ordenActiva.id,pause_reason:'interrupcion',
+          reason:t('midia.pauseSwitchReason','Trabajo pausado por cambio de OT'),correlation_id:crypto.randomUUID()
+        });
+        confirmTechnicalActivity(pauseResponse?.data,{orderId:ordenActiva.id,organizationId:effectiveOrgId,technicianId:user.id,action:'PAUSE'});
+      }
+      await retomarOrdenTrabajo({ordenTrabajoId:orden.id,organizationId:effectiveOrgId,tecnicoId:user.id,tecnicoEmail:user.email});
+      await refreshTechnicalViews();
+    }catch(error){
+      await reconcile();
+      toast({variant:'destructive',title:t('midia.resumeError','No se pudo confirmar la reanudación'),description:error.message});
+    }finally{setBotonesDeshabilitados(prev=>({...prev,[`retomar_${orden.id}`]:false}));endCommand();}
   };
 
   const handleIniciarDiagnostico = async (orden) => {
@@ -296,8 +278,8 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
       return;
     }
 
+    if(!beginCommand())return;
     setBotonesDeshabilitados(prev => ({ ...prev, [`iniciar_revision_${orden.id}`]: true }));
-    setTransicionEnCurso(true);
 
     try {
       const response = await base44.functions.invoke('initTechnicalActivity', {
@@ -321,21 +303,18 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
           toast({ variant: 'destructive', title: t('midia.startRevisionError','No se pudo iniciar la revisión'), description: errorMsg });
         }
         setBotonesDeshabilitados(prev => ({ ...prev, [`iniciar_revision_${orden.id}`]: false }));
-        setTransicionEnCurso(false);
+        await reconcile();
         return;
       }
 
-      await queryClient.invalidateQueries({ queryKey: ['mis-ordenes'] });
-      await queryClient.invalidateQueries({ queryKey: ['actividad_activa'] });
-      await queryClient.invalidateQueries({ queryKey: ['ordenes'] });
-      await queryClient.invalidateQueries({ queryKey: ['expediente-ot', orden.id] });
+      confirmTechnicalActivity(response?.data,{orderId:orden.id,organizationId:effectiveOrgId,technicianId:user.id,action:'START'});
+      await refreshTechnicalViews();
       
-      setTransicionEnCurso(false);
     } catch (error) {
       toast({ variant: 'destructive', title: t('midia.startRevisionError','No se pudo iniciar la revisión'), description: error.message });
       setBotonesDeshabilitados(prev => ({ ...prev, [`iniciar_revision_${orden.id}`]: false }));
-      setTransicionEnCurso(false);
-    }
+      await reconcile();
+    } finally { setBotonesDeshabilitados(prev=>({...prev,[`iniciar_revision_${orden.id}`]:false}));endCommand(); }
   };
 
   // Transición genérica para EN_REPARACION → PRUEBAS y PRUEBAS → FINALIZADA
@@ -343,8 +322,8 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
     const key = `${btnKey}_${orden.id}`;
     if (botonesDeshabilitados[key] || transicionEnCurso) return;
 
+    if(!beginCommand())return;
     setBotonesDeshabilitados(prev => ({ ...prev, [key]: true }));
-    setTransicionEnCurso(true);
 
     try {
       await transicionarEstadoOT({
@@ -354,13 +333,12 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
         userId: user?.id,
         userEmail: user?.email
       });
-      await queryClient.invalidateQueries({ queryKey: ['mis-ordenes'] });
-      setTransicionEnCurso(false);
+      await refreshTechnicalViews();
     } catch (error) {
       toast({ variant: 'destructive', title: t('midia.statusChangeError','No se pudo cambiar el estado'), description: error.message });
       setBotonesDeshabilitados(prev => ({ ...prev, [key]: false }));
-      setTransicionEnCurso(false);
-    }
+      await reconcile();
+    } finally { setBotonesDeshabilitados(prev=>({...prev,[key]:false}));endCommand(); }
   };
 
   const handleVerDetalle = (orden) => {
@@ -384,6 +362,8 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
 
   return (
     <div className="max-w-7xl mx-auto space-y-8">
+      {(reconciliationRequired||ordersError||activityError)&&<div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Estado técnico no confirmado. Verificá las órdenes y la actividad antes de repetir una operación. <Button variant="outline" disabled={transicionEnCurso||ordersFetching||activityFetching} onClick={async()=>{const results=await Promise.all([refetchOrders(),refetchActivity()]);if(results.every(r=>!r.isError))setReconciliationRequired(false);}}>Consultar estado</Button></div>}
+
       {/* Header */}
       <div className="mb-6">
         <div className="flex items-center gap-3 mb-2">
@@ -898,7 +878,7 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
 
       {/* Modal Pausar */}
       <Dialog open={Boolean(pendingSwitchOT)} onOpenChange={(open) => { if (!open) setPendingSwitchOT(null); }}>
-        <DialogContent><DialogHeader><DialogTitle>{t('techDay.switchTitle','Cambiar de trabajo activo')}</DialogTitle></DialogHeader><div className="space-y-4"><p className="text-sm text-slate-600">Ya tienes una orden activa. TRP pausará el trabajo actual antes de retomar la orden seleccionada.</p><div className="flex justify-end gap-3"><Button variant="outline" onClick={()=>setPendingSwitchOT(null)}>Cancelar</Button><Button onClick={() => { const ot=pendingSwitchOT; setPendingSwitchOT(null); if (ot) handleRetomar(ot); }}>Pausar y retomar</Button></div></div></DialogContent>
+        <DialogContent><DialogHeader><DialogTitle>{t('techDay.switchTitle','Cambiar de trabajo activo')}</DialogTitle></DialogHeader><div className="space-y-4"><p className="text-sm text-slate-600">Ya tienes una orden activa. TRP pausará el trabajo actual antes de retomar la orden seleccionada.</p><div className="flex justify-end gap-3"><Button variant="outline" onClick={()=>setPendingSwitchOT(null)}>Cancelar</Button><Button onClick={() => { const ot=pendingSwitchOT; setPendingSwitchOT(null); if (ot) handleRetomar(ot,true); }}>Pausar y retomar</Button></div></div></DialogContent>
       </Dialog>
 
       <Dialog open={Boolean(pendingPaymentOT)} onOpenChange={(open) => { if (!open) setPendingPaymentOT(null); }}>
@@ -941,7 +921,7 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
               <Button variant="outline" onClick={() => setShowPauseModal(false)}>
                 Cancelar
               </Button>
-              <Button onClick={confirmPausar} className="bg-orange-500 hover:bg-orange-600">
+              <Button disabled={transicionEnCurso||reconciliationRequired} onClick={confirmPausar} className="bg-orange-500 hover:bg-orange-600">
                 Pausar Trabajo
               </Button>
             </div>

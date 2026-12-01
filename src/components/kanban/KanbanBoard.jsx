@@ -16,11 +16,12 @@ export default function KanbanBoard({ onCardClick }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const { effectiveOrgId, effectiveRole, userAccount, user } = useAuthContext();
-  const [localOrdenes, setLocalOrdenes] = useState(null); // optimistic state
+  const [moving,setMoving]=useState(false);
+  const moveLock=React.useRef(false);
   const [errorMsg, setErrorMsg] = useState('');
   const { toast } = useToast();
 
-  const { data: fetchedOrdenes = [], isLoading, isError: ordersError, refetch: retryOrders } = useQuery({
+  const { data: fetchedOrdenes = [], isLoading, isError: ordersError, isFetching: ordersFetching, refetch: retryOrders } = useQuery({
     queryKey: ['listWorkOrders', effectiveOrgId, effectiveRole, userAccount?.branch_id, user?.id],
     queryFn: async () => {
       const all = await collectWorkOrderPages(payload => base44.functions.invoke('listWorkOrders', payload));
@@ -42,13 +43,7 @@ export default function KanbanBoard({ onCardClick }) {
     staleTime: 5 * 60 * 1000,
   });
 
-  // Usar estado local (optimista) si existe, si no el del servidor
-  const ordenes = localOrdenes ?? fetchedOrdenes;
-
-  // Sincronizar localOrdenes cuando lleguen datos frescos del servidor
-  useEffect(() => {
-    setLocalOrdenes(null);
-  }, [fetchedOrdenes]);
+  const ordenes=fetchedOrdenes;
 
   // Agrupar y ordenar por antigüedad (más antiguas arriba)
   const grouped = useMemo(() => {
@@ -75,32 +70,19 @@ export default function KanbanBoard({ onCardClick }) {
     const otAnterior = ordenes.find(ot => ot.id === draggableId);
     if (!otAnterior) return;
 
-    // Actualización optimista: mover tarjeta localmente
-    const nuevasOrdenes = ordenes.map(ot =>
-      ot.id === draggableId ? { ...ot, estado: nuevoEstado } : ot
-    );
-    setLocalOrdenes(nuevasOrdenes);
-    setErrorMsg('');
+    if(moveLock.current||ordersFetching||ordersError)return;
+    moveLock.current=true;setMoving(true);setErrorMsg('');
+    try{
+      await transicionarEstadoOT(draggableId,nuevoEstado);
+      const result=await retryOrders();
+      if(result.isError)throw Error('Cambio confirmado; tablero sin actualizar. Consultá el estado antes de repetir.');
+      await Promise.allSettled(['ordenes','mis-ordenes','expediente-ot','operacion-ots'].map(root=>Promise.resolve().then(()=>queryClient.invalidateQueries({queryKey:[root]}))));
+    }catch(error){
+      await retryOrders();
+      const msg=error?.response?.data?.error||error?.backendMessage||error?.message||'Cambio no confirmado';
+      setErrorMsg(msg);toast({variant:'destructive',title:'Revisá el estado de la orden',description:msg});
+    }finally{moveLock.current=false;setMoving(false);}
 
-    try {
-      await transicionarEstadoOT(draggableId, nuevoEstado);
-      // Refrescar datos reales en background
-      queryClient.invalidateQueries({ queryKey: ['listWorkOrders'] });
-      queryClient.invalidateQueries({ queryKey: ['ordenes', effectiveOrgId] });
-    } catch (error) {
-      // Revertir a estado original
-      setLocalOrdenes(ordenes.map(ot =>
-        ot.id === draggableId ? { ...ot, estado: otAnterior.estado } : ot
-      ));
-      // P0.1 — Extraer mensaje semántico del backend
-      const msg = error?.response?.data?.error || error?.backendMessage || error?.message || 'Error desconocido';
-      setErrorMsg(msg);
-      toast({
-        variant: 'destructive',
-        title: 'No se pudo cambiar el estado',
-        description: msg,
-      });
-    }
   };
 
   if (ordersError) {
@@ -151,7 +133,7 @@ export default function KanbanBoard({ onCardClick }) {
                       className={`flex-1 p-3 space-y-3 min-h-[120px] transition-colors ${snapshot.isDraggingOver ? 'bg-white/60' : ''}`}
                     >
                       {cards.map((ot, index) => (
-                        <Draggable key={ot.id} draggableId={ot.id} index={index}>
+                        <Draggable key={ot.id} draggableId={ot.id} index={index} isDragDisabled={moving||ordersFetching}>
                           {(provided, snapshot) => (
                             <div
                               ref={provided.innerRef}

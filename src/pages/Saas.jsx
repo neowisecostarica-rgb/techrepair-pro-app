@@ -36,6 +36,7 @@ import AuditPanel from '@/components/superadmin/AuditPanel';
 import CertificationPanel from '@/components/superadmin/CertificationPanel';
 import CapabilityQaRegistry from '@/components/superadmin/CapabilityQaRegistry';
 import PlanMatrixPanel from '@/components/superadmin/PlanMatrixPanel';
+import OperationMatrixPanel from '@/components/superadmin/OperationMatrixPanel';
 import PilotPanel from '@/components/superadmin/PilotPanel';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { UserCog, MoreHorizontal } from 'lucide-react';
@@ -846,6 +847,7 @@ function SaasContent() {
             </CardContent>
           </Card>
           <PlanMatrixPanel/>
+          <OperationMatrixPanel/>
           <CommercialEntitlementsPanel organizations={organizations} entitlements={entitlementsByOrg} accounts={allUserAccounts} onManage={org=>{setManageInitialTab('detalles');setManageOrg(org)}}/>
           <CommercialCatalogEditor key={user?.id} userId={user?.id}/>
         </div>

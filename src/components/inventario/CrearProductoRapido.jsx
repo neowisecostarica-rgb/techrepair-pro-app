@@ -1,3 +1,4 @@
+import { confirmedInventory } from '@/components/inventario/confirmedInventory';
 import { useI18n } from '@/i18n';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -41,7 +42,7 @@ export default function CrearProductoRapido({ open, onClose, codigoBarras, onPro
       const res = await base44.functions.invoke('createInventoryItem', {
         itemData: { ...data, organization_id: effectiveOrgId },
       });
-      return res.data?.data ?? res.data;
+      return confirmedInventory(res);
     },
     onSuccess: (producto) => {
       queryClient.invalidateQueries({ queryKey: ['inventario'] });
@@ -55,11 +56,13 @@ export default function CrearProductoRapido({ open, onClose, codigoBarras, onPro
         cantidad_disponible: '0',
         costo_unitario: ''
       });
-    }
+    },
+    onError: error => toast({variant:'destructive',title:t('common.error','No se pudo completar la operación'),description:error.message==='INVENTORY_WRITE_UNCONFIRMED'?t('inv.writeUnconfirmed','Guardado no confirmado. Consulta inventario antes de repetir.'):error.message})
   });
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (createMutation.isPending) return;
     
     if (!formData.codigo_barras || !formData.nombre || !formData.precio_venta || !formData.costo_unitario || !formData.categoria_id) {
       toast({ title: 'Completa los campos obligatorios', description: 'Código, nombre, categoría, costo y precio de venta son requeridos.' });

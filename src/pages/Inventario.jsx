@@ -1,3 +1,4 @@
+import { confirmedInventory } from '@/components/inventario/confirmedInventory';
 import { useI18n } from '@/i18n';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -85,8 +86,7 @@ function InventarioContent() {
       const res = await base44.functions.invoke('createInventoryItem', {
         itemData: { ...data, organization_id: effectiveOrgId, foto_url: fotos[0] || null, galeria_fotos: fotos },
       });
-      const item = res.data?.data ?? res.data;
-      return item;
+      return confirmedInventory(res);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['inventario'] });
@@ -96,7 +96,7 @@ function InventarioContent() {
       setCodigoInternoPreview('');
     },
     onError: (error) => {
-      toast({ variant: 'destructive', title: t('common.error','No se pudo completar la operación'), description: error.message });
+      toast({ variant: 'destructive', title: t('common.error','No se pudo completar la operación'), description: error.message === 'INVENTORY_WRITE_UNCONFIRMED' ? t('inv.writeUnconfirmed','Guardado no confirmado. Consulta inventario antes de repetir.') : error.message });
     }
   });
 
@@ -106,8 +106,7 @@ function InventarioContent() {
         id,
         updateData: { ...data, foto_url: fotos[0] || null, galeria_fotos: fotos },
       });
-      const item = res.data?.data ?? res.data;
-      return item;
+      return confirmedInventory(res,id);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['inventario'] });
@@ -116,7 +115,7 @@ function InventarioContent() {
       setSelectedCategoriaId('');
     },
     onError: (error) => {
-      toast({ variant: 'destructive', title: t('common.error','No se pudo completar la operación'), description: error.message });
+      toast({ variant: 'destructive', title: t('common.error','No se pudo completar la operación'), description: error.message === 'INVENTORY_WRITE_UNCONFIRMED' ? t('inv.writeUnconfirmed','Guardado no confirmado. Consulta inventario antes de repetir.') : error.message });
     }
   });
 

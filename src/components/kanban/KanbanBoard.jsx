@@ -1,5 +1,5 @@
 import { useI18n } from '@/i18n';
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { KANBAN_COLUMNS, STATUS_TO_COLUMN } from '@/config/workOrderStatus';

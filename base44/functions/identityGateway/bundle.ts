@@ -784,6 +784,39 @@ async function validateTenantReadiness(base44, organizationId, { requireReadyMar
   };
 }
 
+// base44/functions/identityGateway/_shared/commercialOffer.ts
+var OFFER_REVISION = "2026-11-29-v2";
+var OFFER_PLANS = Object.freeze({
+  free: Object.freeze({ package_id: "core", users: 1, branches: 1, newOrdersMonthly: 30 }),
+  professional: Object.freeze({ package_id: "core", users: 3, branches: 1, newOrdersMonthly: null }),
+  business: Object.freeze({ package_id: "advanced", users: 10, branches: 2, newOrdersMonthly: null }),
+  corporate: Object.freeze({ package_id: "enterprise", users: 25, branches: 3, newOrdersMonthly: null })
+});
+function explicitOffer(policy, organizationId) {
+  if (!policy || policy.organization_id !== organizationId || !Object.hasOwn(OFFER_PLANS, policy.offer_plan_id) || policy.offer_revision !== OFFER_REVISION || policy.offer_state !== "pending_certification" || policy.package_id !== OFFER_PLANS[policy.offer_plan_id].package_id) return null;
+  return { planId: policy.offer_plan_id, revision: OFFER_REVISION, state: "pending_certification", limits: { users: OFFER_PLANS[policy.offer_plan_id].users, branches: OFFER_PLANS[policy.offer_plan_id].branches, newOrdersMonthly: OFFER_PLANS[policy.offer_plan_id].newOrdersMonthly }, commercialEnabled: false, limitsEnforced: false };
+}
+function resolveOfferPolicy(rows, organizationId, now = Date.now()) {
+  if (!Array.isArray(rows) || rows.length >= 20 || rows.some((r) => r?.organization_id !== organizationId)) return { state: "unconfirmed" };
+  const active = rows.filter((r) => {
+    const from = r.effective_from ? Date.parse(r.effective_from) : null, until = r.effective_until ? Date.parse(r.effective_until) : null;
+    return (from === null || Number.isFinite(from) && from <= now) && (until === null || Number.isFinite(until) && until > now);
+  });
+  if (rows.some((r) => [r.effective_from, r.effective_until].some((v) => v && !Number.isFinite(Date.parse(v))))) return { state: "unconfirmed" };
+  if (active.length > 1) return { state: "conflict" };
+  if (active.length === 0) return { state: rows.length ? "unconfirmed" : "unassigned" };
+  const p = active[0], offer = explicitOffer(p, organizationId);
+  if (offer) return { ...offer, policyId: p.id };
+  return { state: p.offer_plan_id || p.offer_revision || p.offer_state ? "unconfirmed" : "unassigned", policyId: p.id };
+}
+function offerAssignmentPatch(planId, packageId) {
+  if (!Object.hasOwn(OFFER_PLANS, planId) || OFFER_PLANS[planId].package_id !== packageId) throw Error("OFFER_PACKAGE_MISMATCH");
+  return { offer_plan_id: planId, offer_revision: OFFER_REVISION, offer_state: "pending_certification" };
+}
+function freeBootstrapPolicy(orgId, now) {
+  return { organization_id: orgId, package_id: "core", billing_status: "active", billing_interval: "monthly", policy_version: "2026-09-c4", license_status: "active", effective_from: now, activated_at: now, activation_method: "admin", source: "admin", capabilities: [], limits: {}, overrides: {}, ...offerAssignmentPatch("free", "core") };
+}
+
 // base44/functions/identityGateway/_shared/entitlementAuthority.ts
 var ENTITLEMENT_POLICY_VERSION = "2026-09-c4-v1";
 var LEGACY_PACKAGE_FALLBACK = Object.freeze({
@@ -877,6 +910,7 @@ async function resolveEffectiveEntitlement(base44, organization) {
     ...overrideCapabilities
   ]).filter((capability) => !deniedCapabilities.has(capability));
   return {
+    commercial_offer: resolveOfferPolicy(policies, organization.id),
     package_id: packageId,
     billing_status: explicit?.billing_status || (organization.status === "suspended" ? "suspended" : "active"),
     billing_interval: explicit?.billing_interval || null,
@@ -900,7 +934,8 @@ async function resolveEffectiveEntitlement(base44, organization) {
     legacy_plan: organization.plan || null,
     effective_from: explicit?.effective_from || null,
     effective_until: explicit?.effective_until || null,
-    policy_id: explicit?.id || null
+    policy_id: explicit?.id || null,
+    policy_updated_date: explicit?.updated_date || null
   };
 }
 
@@ -1109,7 +1144,7 @@ Deno.serve(async (req) => {
       return Response.json({ contact_email: clean3(rows?.[0]?.contact_email, 320) || "" });
     }
     if (action === "adminSetPublicSiteConfig") {
-      if (!(await hasPlatformAuthority())) return jsonError("Acceso denegado", 403, "SUPERADMIN_REQUIRED");
+      if (!await hasPlatformAuthority()) return jsonError("Acceso denegado", 403, "SUPERADMIN_REQUIRED");
       const contactEmail = clean3(body.contact_email, 320);
       const rows = await base44.asServiceRole.entities.PublicSiteConfig.filter({ config_key: "main" }, "-created_date", 1);
       const data = { config_key: "main", contact_email: contactEmail, updated_by: user.id, updated_at: (/* @__PURE__ */ new Date()).toISOString() };
@@ -1125,7 +1160,7 @@ Deno.serve(async (req) => {
       return Response.json(context);
     }
     if (action === "switchOrganization") {
-      if ((await hasPlatformAuthority())) {
+      if (await hasPlatformAuthority()) {
         return jsonError("Superadmin debe usar impersonacion autorizada", 403, "IMPERSONATION_REQUIRED");
       }
       const authorization = await resolveAuthorizedContext(base44, user, {
@@ -1143,7 +1178,7 @@ Deno.serve(async (req) => {
       return Response.json({ success: true, organization_id: authorization.organizationId });
     }
     if (action === "acceptInvitation") {
-      if ((await hasPlatformAuthority())) return jsonError("Superadmin no acepta membresias de tenant", 403);
+      if (await hasPlatformAuthority()) return jsonError("Superadmin no acepta membresias de tenant", 403);
       const identity = await resolveIdentitySnapshot(base44, user);
       const invitationId = clean3(body.invitation_id, 160);
       const invitation = identity.pendingInvitations.find(
@@ -1170,7 +1205,7 @@ Deno.serve(async (req) => {
       return Response.json({ success: true, account: sanitizeUserAccount(updated) });
     }
     if (action === "bootstrapOrganization") {
-      if ((await hasPlatformAuthority())) return jsonError("Superadmin debe usar adminCreateOrganization", 403);
+      if (await hasPlatformAuthority()) return jsonError("Superadmin debe usar adminCreateOrganization", 403);
       const identity = await resolveIdentitySnapshot(base44, user);
       if (identity.activeMemberships.length > 0 || identity.pendingInvitations.length > 0) {
         return jsonError("La cuenta ya tiene una membresia o invitacion", 409, "MEMBERSHIP_ALREADY_EXISTS");
@@ -1200,6 +1235,12 @@ Deno.serve(async (req) => {
         const branch = await base44.asServiceRole.entities.Branch.create(canonicalPrimaryBranchData(organization.id));
         created.push({ entity: "Branch", id: branch.id });
         await seedBaselineCategories(base44, organization.id, created);
+        const policy = await base44.asServiceRole.entities.EntitlementPolicy.create(freeBootstrapPolicy(organization.id, (/* @__PURE__ */ new Date()).toISOString()));
+        if (!policy?.id) throw Error("FREE_POLICY_UNCONFIRMED");
+        created.push({ entity: "EntitlementPolicy", id: policy.id });
+        const policies = await base44.asServiceRole.entities.EntitlementPolicy.filter({ organization_id: organization.id }, "-created_date", 20);
+        const offer = resolveOfferPolicy(policies, organization.id);
+        if (offer.planId !== "free" || offer.policyId !== policy.id) throw Error("FREE_POLICY_UNCONFIRMED");
         const finalized = await finalizeProvisioning(base44, {
           organization,
           branch,
@@ -1220,7 +1261,8 @@ Deno.serve(async (req) => {
           organization: sanitizeOrganization(finalized.organization),
           account: sanitizeUserAccount(account),
           branch,
-          readiness: finalized.readiness
+          readiness: finalized.readiness,
+          commercial_offer: offer
         }, { status: 201 });
       } catch (error) {
         await compensate(base44, created);
@@ -1228,7 +1270,7 @@ Deno.serve(async (req) => {
       }
     }
     if (action === "configureControlledPilot") {
-      if (!(await hasPlatformAuthority())) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
+      if (!await hasPlatformAuthority()) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
       const internalUser = await loadBackendUser(base44, user.id);
       if (getUserDataField(internalUser || user, "impersonating_org_id")) {
         return jsonError("Finaliza la impersonacion antes de configurar el piloto", 409, "CONTROLLED_PILOT_IMPERSONATION_ACTIVE");
@@ -1294,7 +1336,7 @@ Deno.serve(async (req) => {
       });
     }
     if (action === "startImpersonation") {
-      if (!(await hasPlatformAuthority())) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
+      if (!await hasPlatformAuthority()) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
       const organizationId = clean3(body.organization_id, 160);
       const [organization] = await base44.asServiceRole.entities.Organization.filter({ id: organizationId }, "-created_date", 1);
       if (!organization) return jsonError("Organizacion no encontrada", 404);
@@ -1336,7 +1378,7 @@ Deno.serve(async (req) => {
       return Response.json({ success: true, organization: sanitizeOrganization(organization), started_at: startedAt });
     }
     if (action === "endImpersonation") {
-      if (!(await hasPlatformAuthority())) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
+      if (!await hasPlatformAuthority()) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
       const internalUser = await loadBackendUser(base44, user.id);
       const authoritativeUser = internalUser || user;
       const organizationId = getUserDataField(authoritativeUser, "impersonating_org_id");
@@ -1403,7 +1445,7 @@ Deno.serve(async (req) => {
       return Response.json({ organization: sanitizeOrganization(updated) });
     }
     if (action === "adminListAccounts" || action === "adminListBranches") {
-      if (!(await hasPlatformAuthority())) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
+      if (!await hasPlatformAuthority()) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
       const organizationId = clean3(body.organization_id, 160);
       if (!organizationId) return jsonError("Organizacion requerida", 400, "ORGANIZATION_REQUIRED");
       const [organization] = await base44.asServiceRole.entities.Organization.filter({ id: organizationId }, "-created_date", 1);
@@ -1416,7 +1458,7 @@ Deno.serve(async (req) => {
       return Response.json({ branches: branches || [] });
     }
     if (action === "adminOverview") {
-      if (!(await hasPlatformAuthority())) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
+      if (!await hasPlatformAuthority()) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
       const [organizations, accounts, auditLogs] = await Promise.all([
         base44.asServiceRole.entities.Organization.list("-created_date", 500),
         base44.asServiceRole.entities.UserAccount.list("-created_date", 2e3),
@@ -1430,15 +1472,37 @@ Deno.serve(async (req) => {
         organizations: (organizations || []).map(sanitizeOrganization),
         entitlements: Object.fromEntries(organizationEntitlements.map((item) => [item.organization_id, item.entitlement])),
         accounts: (accounts || []).map(sanitizeUserAccount),
-        auditLogs: (auditLogs || []).map(projectSuperAdminAudit),
-        pilotByOrg: Object.fromEntries((organizations || []).map(organization => {
-          const pilot = inspectControlledPilotConfiguration(organization);
-          return [organization.id, { enabled: pilot.enabled, configurationValid: pilot.valid }];
-        }))
+        auditLogs: (auditLogs || []).map(projectSuperAdminAudit)
       });
     }
+    if (action === "adminAssignCommercialOffer") {
+      if (!await hasPlatformAuthority() || authoritySnapshot?.user?.impersonating_org_id) return jsonError("Superadmin sin impersonaci\xF3n requerido", 403, "SUPERADMIN_REQUIRED");
+      if (body.revision !== OFFER_REVISION || typeof body.organization_id !== "string" || typeof body.policy_id !== "string" || typeof body.expected_updated_date !== "string" || !Number.isFinite(Date.parse(body.expected_updated_date))) return jsonError("Revisi\xF3n de contrato requerida", 422, "OFFER_REVISION_REQUIRED");
+      const svc = base44.asServiceRole.entities;
+      const orgs = await svc.Organization.filter({ id: body.organization_id }, "-created_date", 2);
+      if (orgs?.length !== 1) return jsonError("Organizaci\xF3n no confirmada", 404);
+      const org = orgs[0];
+      if (inspectControlledPilotConfiguration(org).enabled) return jsonError("Piloto protegido", 409);
+      const rows = await svc.EntitlementPolicy.filter({ organization_id: org.id }, "-created_date", 20);
+      const state = resolveOfferPolicy(rows, org.id);
+      const policy = rows?.find((p) => p.id === state.policyId);
+      if (!policy || !["unassigned", "pending_certification"].includes(state.state) || policy.id !== body.policy_id || policy.updated_date !== body.expected_updated_date) return jsonError("Contrato cambi\xF3 o no es \xFAnico", 409, "OFFER_POLICY_CONFLICT");
+      let patch;
+      try {
+        patch = offerAssignmentPatch(body.plan_id, policy.package_id);
+      } catch {
+        return jsonError("Plan incompatible con paquete. No se migran derechos.", 409, "OFFER_PACKAGE_MISMATCH");
+      }
+      const written = await svc.EntitlementPolicy.updateMany({ id: policy.id, organization_id: org.id, updated_date: body.expected_updated_date }, { $set: patch });
+      const after = await svc.EntitlementPolicy.filter({ organization_id: org.id }, "-created_date", 20);
+      const offer = resolveOfferPolicy(after, org.id);
+      if (written?.updated !== 1 || offer.policyId !== policy.id || offer.planId !== body.plan_id) return jsonError("Asignaci\xF3n no confirmada", 409, "OFFER_WRITE_UNCONFIRMED");
+      const audit = await appendSuperAdminAudit(base44, user, { action: "change_plan", organizationId: org.id, organizationName: org.name, correlationId: body.correlation_id, metadata: { operation: "OFFER_ASSIGNMENT_PENDING_CERTIFICATION", plan_id: body.plan_id, revision: OFFER_REVISION, policy_id: policy.id, commercialEnabled: false } });
+      if (!audit?.id) return jsonError("Auditor\xEDa no confirmada", 503);
+      return Response.json({ success: true, commercial_offer: offer, organization_id: org.id });
+    }
     if (action === "adminSetEntitlement") {
-      if (!(await hasPlatformAuthority())) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
+      if (!await hasPlatformAuthority()) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
       const organizationId = clean3(body.organization_id, 160);
       const [organization] = await base44.asServiceRole.entities.Organization.filter({ id: organizationId }, "-created_date", 1);
       if (!organization) return jsonError("Organizacion no encontrada", 404, "ORGANIZATION_NOT_FOUND");
@@ -1451,6 +1515,7 @@ Deno.serve(async (req) => {
       const billingInterval = ["monthly", "annual", "contract"].includes(body.billing_interval) ? body.billing_interval : packageId === "enterprise" ? "contract" : "monthly";
       const existing = await base44.asServiceRole.entities.EntitlementPolicy.filter({ organization_id: organizationId }, "-created_date", 20);
       const active = (existing || []).find((policy2) => !policy2.effective_until) || existing?.[0] || null;
+      if (active?.offer_plan_id && active.package_id !== packageId) return jsonError("El contrato tiene un plan expl\xEDcito; requiere migraci\xF3n certificada", 409, "OFFER_MIGRATION_REQUIRED");
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const data = {
         organization_id: organizationId,
@@ -1485,7 +1550,7 @@ Deno.serve(async (req) => {
       return Response.json({ success: true, policy, entitlement: await resolveEffectiveEntitlement(base44, organization) });
     }
     if (action === "adminSetCommercialLifecycle") {
-      if (!(await hasPlatformAuthority())) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
+      if (!await hasPlatformAuthority()) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
       const organizationId = clean3(body.organization_id, 160);
       const [organization] = await base44.asServiceRole.entities.Organization.filter({ id: organizationId }, "-created_date", 1);
       if (!organization) return jsonError("Organizacion no encontrada", 404, "ORGANIZATION_NOT_FOUND");
@@ -1511,7 +1576,7 @@ Deno.serve(async (req) => {
       return Response.json({ success: true, policy, entitlement: await resolveEffectiveEntitlement(base44, organization) });
     }
     if (action === "adminActivateLicense") {
-      if (!(await hasPlatformAuthority())) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
+      if (!await hasPlatformAuthority()) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
       const organizationId = clean3(body.organization_id, 160);
       const [organization] = await base44.asServiceRole.entities.Organization.filter({ id: organizationId }, "-created_date", 1);
       if (!organization) return jsonError("Organizacion no encontrada", 404, "ORGANIZATION_NOT_FOUND");
@@ -1530,7 +1595,7 @@ Deno.serve(async (req) => {
       return Response.json({ success: true, policy, entitlement: await resolveEffectiveEntitlement(base44, organization) });
     }
     if (action === "adminUpdateOrganization") {
-      if (!(await hasPlatformAuthority())) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
+      if (!await hasPlatformAuthority()) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
       const organizationId = clean3(body.organization_id, 160);
       const [organization] = await base44.asServiceRole.entities.Organization.filter({ id: organizationId }, "-created_date", 1);
       if (!organization) return jsonError("Organizacion no encontrada", 404);
@@ -1558,8 +1623,8 @@ Deno.serve(async (req) => {
       return Response.json({ organization: sanitizeOrganization(updated) });
     }
     if (action === "adminCreateOrganization") {
-      if (!(await hasPlatformAuthority())) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
-      if (Deno.env.get("TRP_EXTERNAL_EFFECTS_MODE") !== "PRODUCTION") return jsonError("Creacion con invitacion externa deshabilitada",409,"EXTERNAL_EFFECTS_DISABLED");
+      if (!await hasPlatformAuthority()) return jsonError("Superadmin requerido", 403, "SUPERADMIN_REQUIRED");
+      if (Deno.env.get("TRP_EXTERNAL_EFFECTS_MODE") !== "PRODUCTION") return jsonError("Creacion con invitacion externa deshabilitada", 409, "EXTERNAL_EFFECTS_DISABLED");
       const input = body.organization || {};
       const adminEmail = clean3(body.admin_email, 254).toLowerCase();
       const name = clean3(input.name, 240);

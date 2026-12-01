@@ -49,3 +49,5 @@ export const adminActivateIdentityLicense = (organizationId, activationMethod = 
 
 export const adminSetIdentityCommercialLifecycle = (organizationId, lifecycle) =>
   invokeIdentity('adminSetCommercialLifecycle', { organization_id: organizationId, ...lifecycle });
+
+export const adminAssignCommercialOffer = payload => invokeIdentity('adminAssignCommercialOffer',payload);

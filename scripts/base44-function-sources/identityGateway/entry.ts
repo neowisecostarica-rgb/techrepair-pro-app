@@ -25,6 +25,7 @@ import {
 } from './_shared/roleCapabilities.ts';
 import { inspectControlledPilotConfiguration } from './_shared/controlledPilotAuthority.ts';
 import { resolveEffectiveEntitlement, normalizePackageId } from './_shared/entitlementAuthority.ts';
+import {OFFER_REVISION,resolveOfferPolicy,offerAssignmentPatch,freeBootstrapPolicy} from './_shared/commercialOffer.ts';
 
 const ORG_ROLES = ['ORG_ADMIN', 'BRANCH_ADMIN', 'TECHNICIAN', 'SALES', 'INVENTORY', 'CUSTOMER_SERVICE', 'SUPPORT'];
 const ORG_UPDATE_FIELDS = new Set([
@@ -355,6 +356,12 @@ Deno.serve(async (req) => {
         const branch = await base44.asServiceRole.entities.Branch.create(canonicalPrimaryBranchData(organization.id));
         created.push({ entity: 'Branch', id: branch.id });
         await seedBaselineCategories(base44, organization.id, created);
+        const policy=await base44.asServiceRole.entities.EntitlementPolicy.create(freeBootstrapPolicy(organization.id,new Date().toISOString()));
+        if(!policy?.id)throw Error('FREE_POLICY_UNCONFIRMED');
+        created.push({entity:'EntitlementPolicy',id:policy.id});
+        const policies=await base44.asServiceRole.entities.EntitlementPolicy.filter({organization_id:organization.id},'-created_date',20);
+        const offer=resolveOfferPolicy(policies,organization.id);
+        if(offer.planId!=='free'||offer.policyId!==policy.id)throw Error('FREE_POLICY_UNCONFIRMED');
         const finalized = await finalizeProvisioning(base44, {
           organization, branch, account, actor: user, principalClass: 'HUMAN_MEMBER', correlationId,
         });
@@ -371,6 +378,7 @@ Deno.serve(async (req) => {
           account: sanitizeUserAccount(account),
           branch,
           readiness: finalized.readiness,
+          commercial_offer:offer,
         }, { status: 201 });
       } catch (error) {
         await compensate(base44, created);
@@ -599,6 +607,28 @@ Deno.serve(async (req) => {
       });
     }
 
+    if(action==='adminAssignCommercialOffer'){
+      if(!(await hasPlatformAuthority())||authoritySnapshot?.user?.impersonating_org_id)return jsonError('Superadmin sin impersonación requerido',403,'SUPERADMIN_REQUIRED');
+      if(body.revision!==OFFER_REVISION||typeof body.organization_id!=='string'||typeof body.policy_id!=='string'||typeof body.expected_updated_date!=='string'||!Number.isFinite(Date.parse(body.expected_updated_date)))return jsonError('Revisión de contrato requerida',422,'OFFER_REVISION_REQUIRED');
+      const svc=base44.asServiceRole.entities;
+      const orgs=await svc.Organization.filter({id:body.organization_id},'-created_date',2);
+      if(orgs?.length!==1)return jsonError('Organización no confirmada',404);
+      const org=orgs[0];
+      if(inspectControlledPilotConfiguration(org).enabled)return jsonError('Piloto protegido',409);
+      const rows=await svc.EntitlementPolicy.filter({organization_id:org.id},'-created_date',20);
+      const state=resolveOfferPolicy(rows,org.id);
+      const policy=rows?.find(p=>p.id===state.policyId);
+      if(!policy||!['unassigned','pending_certification'].includes(state.state)||policy.id!==body.policy_id||policy.updated_date!==body.expected_updated_date)return jsonError('Contrato cambió o no es único',409,'OFFER_POLICY_CONFLICT');
+      let patch;try{patch=offerAssignmentPatch(body.plan_id,policy.package_id)}catch{return jsonError('Plan incompatible con paquete. No se migran derechos.',409,'OFFER_PACKAGE_MISMATCH')}
+      const written=await svc.EntitlementPolicy.updateMany({id:policy.id,organization_id:org.id,updated_date:body.expected_updated_date},{$set:patch});
+      const after=await svc.EntitlementPolicy.filter({organization_id:org.id},'-created_date',20);
+      const offer=resolveOfferPolicy(after,org.id);
+      if(written?.updated!==1||offer.policyId!==policy.id||offer.planId!==body.plan_id)return jsonError('Asignación no confirmada',409,'OFFER_WRITE_UNCONFIRMED');
+      const audit=await appendSuperAdminAudit(base44,user,{action:'change_plan',organizationId:org.id,organizationName:org.name,correlationId:body.correlation_id,metadata:{operation:'OFFER_ASSIGNMENT_PENDING_CERTIFICATION',plan_id:body.plan_id,revision:OFFER_REVISION,policy_id:policy.id,commercialEnabled:false}});
+      if(!audit?.id)return jsonError('Auditoría no confirmada',503);
+      return Response.json({success:true,commercial_offer:offer,organization_id:org.id});
+    }
+
     if (action === 'adminSetEntitlement') {
       if (!(await hasPlatformAuthority())) return jsonError('Superadmin requerido', 403, 'SUPERADMIN_REQUIRED');
       const organizationId = clean(body.organization_id, 160);
@@ -615,6 +645,7 @@ Deno.serve(async (req) => {
         ? body.billing_interval : (packageId === 'enterprise' ? 'contract' : 'monthly');
       const existing = await base44.asServiceRole.entities.EntitlementPolicy.filter({ organization_id: organizationId }, '-created_date', 20);
       const active = (existing || []).find(policy => !policy.effective_until) || existing?.[0] || null;
+      if(active?.offer_plan_id&&active.package_id!==packageId)return jsonError('El contrato tiene un plan explícito; requiere migración certificada',409,'OFFER_MIGRATION_REQUIRED');
       const now = new Date().toISOString();
       const data = {
         organization_id: organizationId,

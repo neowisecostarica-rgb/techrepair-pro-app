@@ -15,6 +15,9 @@
       ],
       "description": "Canonical internal commercial package; advanced maps to customer-facing Business"
     },
+    "offer_plan_id": {"type":"string","enum":["free","professional","business","corporate"]},
+    "offer_revision": {"type":"string"},
+    "offer_state": {"type":"string","enum":["pending_certification"]},
     "billing_status": {
       "type": "string",
       "enum": [

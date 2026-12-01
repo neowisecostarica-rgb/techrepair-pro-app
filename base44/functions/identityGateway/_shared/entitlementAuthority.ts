@@ -1,3 +1,4 @@
+import {resolveOfferPolicy} from './commercialOffer.ts';
 export const ENTITLEMENT_POLICY_VERSION = '2026-09-c4-v1';
 
 const LEGACY_PACKAGE_FALLBACK = Object.freeze({
@@ -103,6 +104,7 @@ export async function resolveEffectiveEntitlement(base44, organization) {
   ]).filter(capability => !deniedCapabilities.has(capability));
 
   return {
+    commercial_offer: resolveOfferPolicy(policies,organization.id),
     package_id: packageId,
     billing_status: explicit?.billing_status || (organization.status === 'suspended' ? 'suspended' : 'active'),
     billing_interval: explicit?.billing_interval || null,
@@ -127,5 +129,6 @@ export async function resolveEffectiveEntitlement(base44, organization) {
     effective_from: explicit?.effective_from || null,
     effective_until: explicit?.effective_until || null,
     policy_id: explicit?.id || null,
+    policy_updated_date: explicit?.updated_date || null,
   };
 }

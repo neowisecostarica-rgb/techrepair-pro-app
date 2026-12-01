@@ -13,5 +13,5 @@ export function matchesInitialTenant(context, expected) {
     org?.country === expected.country && org?.currency === expected.currency &&
     org?.plan === 'basic' &&
     entitlement?.legacy_plan === 'basic' && entitlement?.package_id === 'core' &&
-    entitlement?.license_status === 'active';
+    entitlement?.license_status === 'active' && (!expected.requireFree || (entitlement.commercial_offer?.planId==='free' && entitlement.commercial_offer?.revision==='2026-11-29-v2' && entitlement.commercial_offer?.state==='pending_certification' && entitlement.commercial_offer?.commercialEnabled===false));
 }

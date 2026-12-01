@@ -1,3 +1,4 @@
+import {TRP_PLANS,TRP_CATALOG_VERSION} from '@/config/trpCommercialCatalog';
 import React, { useEffect, useState } from 'react';
 import { base44 } from '@/api/base44Client';
 import { createPageUrl } from '../utils';
@@ -173,10 +174,10 @@ export default function Onboarding() {
         country: selectedCountry,
         currency: selectedCurrency,
       });
-      if (!result?.success || !result?.readiness?.ready || !result?.organization?.id || !result?.branch?.id || result.branch.organization_id !== result.organization.id || result.branch.active !== true || result.branch.is_primary !== true || result.account?.role !== 'ORG_ADMIN' || result.account?.organization_id !== result.organization.id || result.account?.status !== 'active' || result.account?.user_id !== user.id || result.organization.status !== 'active' || result.organization.provisioning_status !== 'READY' || result.organization.plan !== 'basic' || result.organization.country !== selectedCountry || result.organization.currency !== selectedCurrency) {
+      if (result?.commercial_offer?.planId!=='free'||result.commercial_offer.revision!==TRP_CATALOG_VERSION||result.commercial_offer.commercialEnabled!==false||!result?.success || !result?.readiness?.ready || !result?.organization?.id || !result?.branch?.id || result.branch.organization_id !== result.organization.id || result.branch.active !== true || result.branch.is_primary !== true || result.account?.role !== 'ORG_ADMIN' || result.account?.organization_id !== result.organization.id || result.account?.status !== 'active' || result.account?.user_id !== user.id || result.organization.status !== 'active' || result.organization.provisioning_status !== 'READY' || result.organization.plan !== 'basic' || result.organization.country !== selectedCountry || result.organization.currency !== selectedCurrency) {
         throw new Error('PROVISIONING_UNCONFIRMED');
       }
-      pendingBootstrap.current = { orgId: result.organization.id, branchId: result.branch.id, userId: user.id, country: selectedCountry, currency: selectedCurrency };
+      pendingBootstrap.current = { orgId: result.organization.id, branchId: result.branch.id, userId: user.id, country: selectedCountry, currency: selectedCurrency, requireFree:true };
       const key = progressKey(appParams.appId, user.id, result.organization.id);
       saveProgress(optionalProgressStorage(), key, 'welcome');
       setWizardKey(key);
@@ -368,7 +369,7 @@ export default function Onboarding() {
               </div>
             </div>
 
-            <div className="bg-teal-50 border border-teal-200 rounded-lg p-4">
+            <div className="rounded-2xl border border-teal-200 bg-teal-50 p-4"><p className="text-xs font-semibold uppercase tracking-widest text-teal-800">TRP Free</p><p className="mt-1 text-2xl font-bold text-slate-900">₡0 <span className="text-sm font-normal">/ mes</span></p><p className="mt-2 text-sm text-slate-700">{TRP_PLANS[0].users} usuario · {TRP_PLANS[0].branches} sucursal · {TRP_PLANS[0].newOrdersMonthly} OT nuevas/mes (alcance previsto)</p><p className="mt-2 text-xs text-teal-900">Sin tarjeta ni cobro. Las funciones y límites del plan se activarán únicamente tras certificación.</p>
               <p className="text-sm text-teal-900">
                 <strong>Serás el administrador principal</strong> de esta empresa con acceso a las funciones habilitadas para tu plan.
               </p>

@@ -26,3 +26,37 @@ test('stale revision ignored',async()=>{const r=await invoke({rows:[{...valid,re
 test('unknown modules and caller-supplied stage rejected',async()=>{for(const body of [{action:'requestCapabilityQa',capability:'unknown'},{action:'requestCapabilityQa',capability:'workshop',stage:'certified'},{action:'certify',capability:'workshop'}]){const r=await invoke({body});assert.equal(r.status,400);assert.equal(r.writes.length,0)}});
 test('storage failure remains fail closed',async()=>{assert.equal((await invoke({fail:true})).status,503)});
 test('registry UI mounted and explicitly noncommercial',()=>{const s=readFileSync('src/pages/Saas.jsx','utf8'),u=readFileSync('src/components/superadmin/CapabilityQaRegistry.jsx','utf8');assert.ok(s.includes('<CapabilityQaRegistry'));assert.ok(u.includes('d.commercialEnabled!==false'));assert.ok(u.includes('setUncertain(true)'))});
+test('evidence is a reference only, bound to existing request',async()=>{
+ const r=await invoke({rows:[valid],body:{action:'attachCapabilityEvidence',capability:'workshop',evidenceId:'QA-REPORT-001'}});
+ assert.equal(r.status,201);assert.equal(r.writes[0].parentRequestId,valid.id);assert.equal(r.writes[0].stage,'admin_qa');assert.equal(r.data.module.state,'evidence_pending');assert.equal(r.data.commercialEnabled,false);
+});
+test('evidence cannot skip request or assert certification',async()=>{
+ for(const body of [{action:'attachCapabilityEvidence',capability:'workshop',evidenceId:'QA-1'},{action:'attachCapabilityEvidence',capability:'workshop',evidenceId:'QA-1',stage:'certified'}]){
+ const r=await invoke({body});assert.ok([400,409].includes(r.status));assert.equal(r.writes.length,0);}
+});
+test('repeat identical evidence reference does not append',async()=>{
+ const e={...valid,id:'e1',recordKind:'evidence',parentRequestId:valid.id,evidenceId:'QA-1'};
+ const r=await invoke({rows:[valid,e],body:{action:'attachCapabilityEvidence',capability:'workshop',evidenceId:'QA-1'}});
+ assert.equal(r.status,200);assert.equal(r.writes.length,0);
+});
+test('withdrawal is monotonic for revision and cannot reopen automatically',async()=>{
+ const rows=[valid];const r=await invoke({rows,body:{action:'withdrawCapabilityQa',capability:'workshop'}});
+ assert.equal(r.status,201);assert.equal(r.data.module.state,'withdrawn');assert.equal(r.writes[0].stage,'locked');
+ const again=await invoke({rows,body:{action:'requestCapabilityQa',capability:'workshop'}});assert.equal(again.status,409);assert.equal(again.writes.length,0);
+ const repeat=await invoke({rows,body:{action:'withdrawCapabilityQa',capability:'workshop'}});assert.equal(repeat.status,200);assert.equal(repeat.writes.length,0);
+});
+test('withdrawal dominates valid evidence even if appended concurrently',async()=>{
+ const e={...valid,id:'e1',recordKind:'evidence',parentRequestId:valid.id,evidenceId:'QA-1'};
+ const w={...valid,id:'w1',recordKind:'withdrawal',parentRequestId:valid.id,stage:'locked'};
+ const r=await invoke({rows:[e,w,valid]});assert.equal(r.data.modules.find(m=>m.capability==='workshop').state,'withdrawn');
+});
+test('wrong parent and duplicate evidence remain conflicts',async()=>{
+ const e={...valid,id:'e1',recordKind:'evidence',parentRequestId:valid.id,evidenceId:'QA-1'};
+ for(const rows of [[valid,{...e,parentRequestId:'other'}],[valid,e,{...e,id:'e2'}]]){
+ const r=await invoke({rows});assert.equal(r.data.modules.find(m=>m.capability==='workshop').state,'conflict');}
+});
+test('unauthorized evidence or withdrawal cannot touch storage',async()=>{
+ for(const action of ['attachCapabilityEvidence','withdrawCapabilityQa']){
+ const r=await invoke({user:{...admin,is_super_admin:false},body:{action,capability:'workshop',...(action==='attachCapabilityEvidence'?{evidenceId:'QA-1'}:{})}});
+ assert.equal(r.status,403);assert.equal(r.writes.length,0);assert.equal(r.reads,0);}
+});

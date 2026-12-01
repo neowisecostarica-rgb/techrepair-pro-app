@@ -30,3 +30,10 @@ test('POS refresh is invoked only in confirmed success path',()=>{
  assert.ok(success.includes('void refreshConfirmedSaleViews(queryClient)'));
  assert.ok(pos.includes('return confirmedSale(response, ventaData.organization_id, ventaData.branch_id)'));
 });
+test('confirmed fulfillment and delivery refresh existing workshop and warranty queries',async()=>{
+ const {refreshConfirmedFulfillmentViews,refreshConfirmedDeliveryViews}=await import('../src/components/pos/operationalRefresh.js');
+ for(const [fn,expected] of [[refreshConfirmedFulfillmentViews,['inventario','solicitudes-tecnicas','expediente-ot']],[refreshConfirmedDeliveryViews,['garantias-ventas','financial-metrics','ordenes']]]){
+ const calls=[];await fn({invalidateQueries:({queryKey})=>{calls.push(queryKey[0]);if(queryKey[0]==='inventario')throw Error('offline')}});
+ for(const key of expected)assert.ok(calls.includes(key));assert.equal(calls.length,new Set(calls).size);
+ }
+});

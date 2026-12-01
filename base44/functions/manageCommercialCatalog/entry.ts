@@ -13,7 +13,7 @@ Deno.serve(async req=>{
   if(!auth.ok||auth.role!=='SUPER_ADMIN'||!auth.isSuperAdmin||auth.isImpersonating)return reply({error:'SUPERADMIN_REQUIRED'},403);
   const b=await req.json().catch(()=>null);
   if(!b||typeof b!=='object'||Array.isArray(b))return reply({error:'INVALID_REQUEST'},400);
-  if(b.action==='readCapabilityQa'||b.action==='requestCapabilityQa'){
+  if(['readCapabilityQa','requestCapabilityQa','attachCapabilityEvidence','withdrawCapabilityQa'].includes(b.action)){
    if(auth.scope!=='PLATFORM'||auth.principalClass!=='PLATFORM_ADMIN'||auth.isImpersonating!==false)return reply({error:'SUPERADMIN_REQUIRED'},403);
    return await handleCapabilityRelease({body:b,svc:base.asServiceRole.entities.CapabilityRelease,actorId:user.id});
   }

@@ -1,3 +1,4 @@
+import { refreshConfirmedFulfillmentViews } from '@/components/pos/operationalRefresh';
 import React, { useState, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
@@ -44,8 +45,7 @@ export default function TechnicalRequestFulfillmentPanel({ items }) {
     },
     onSuccess: (_, request) => {
       delete operationKeys.current[request.id];
-      queryClient.invalidateQueries({ queryKey: ['technical-requests-pending-inventory'] });
-      queryClient.invalidateQueries({ queryKey: ['inventario'] });
+      void refreshConfirmedFulfillmentViews(queryClient);
     },
   });
 

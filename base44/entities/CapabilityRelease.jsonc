@@ -1,7 +1,7 @@
 {
   "name": "CapabilityRelease",
   "type": "object",
-  "description": "Append-only administrative QA requests, never a commercial entitlement authority. Certification and grant disabled pending durable concurrency and authenticated QA.",
+  "description": "Append-only administrative QA requests, evidence references and withdrawal records. Never commercial entitlement authority.",
   "properties": {
     "capability": {
       "type": "string"
@@ -34,6 +34,17 @@
     "requestedAt": {
       "type": "string",
       "format": "date-time"
+    },
+    "recordKind": {
+      "type": "string",
+      "enum": [
+        "request",
+        "evidence",
+        "withdrawal"
+      ]
+    },
+    "parentRequestId": {
+      "type": "string"
     }
   },
   "required": [

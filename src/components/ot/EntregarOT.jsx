@@ -1,3 +1,4 @@
+import { refreshConfirmedDeliveryViews } from '@/components/pos/operationalRefresh';
 import { confirmDelivery, deliveryNotice } from './receptionDeliveryInteraction';
 import { useI18n } from '@/i18n';
 import React, { useEffect, useState, useRef } from 'react';
@@ -51,9 +52,7 @@ export default function EntregarOT({ ordenTrabajo, effectiveRole, onSuccess }) {
     onSuccess: result => {
       setConfirmedOrderId(result.work_order.id);
       toast({ title: 'Entrega registrada', description: deliveryNotice(result) });
-      queryClient.invalidateQueries({ queryKey: ['ordenes'] });
-      queryClient.invalidateQueries({ queryKey: ['expediente-ot'] });
-      queryClient.invalidateQueries({ queryKey: ['garantias'] });
+      void refreshConfirmedDeliveryViews(queryClient);
       setShowModal(false);
       setAcceptance(false);
       setNote('');

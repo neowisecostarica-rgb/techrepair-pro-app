@@ -33,3 +33,21 @@ export function assessCandidateChange(from,to,usage) {
   if(!a||!b||!usage||!['users','branches','storageMiB'].every(k=>Number.isSafeInteger(usage[k])&&usage[k]>=0))return null;
   return {from:a.id,to:b.id,overLimit:['users','branches','storageMiB'].filter(k=>usage[k]>b[k]),preserveHistory:true,preserveExistingOrders:true,automaticMigration:false,mayActivate:false};
 }
+
+// Backend integration candidate: evaluate a validated operation against the
+// existing versioned matrix and explicit entitlement. Never grants runtime access.
+import {planIncludesFeature,PLAN_FEATURES} from '../../src/config/trpPlanMatrix.js';
+import {OPERATION_MATRIX} from '../../src/config/trpOperationMatrix.generated.js';
+export function assessCommercialOperation({authorization,plan,operationId,feature,certification,quota}={}){
+ const denied=code=>({eligible:false,code,commercialEnabled:false});
+ if(authorization?.ok!==true||authorization.principalClass!=='HUMAN_MEMBER'||authorization.isImpersonating!==false||authorization.isSuperAdmin!==false)return denied('AUTH_REQUIRED');
+ const canonical=candidatePlan(plan?.id,plan?.revision);
+ if(!canonical)return denied('PLAN_UNCONFIRMED');
+ const operation=OPERATION_MATRIX.rows.find(r=>r.id===operationId);
+ if(!operation||!operation.features.some(f=>f.id===feature)||!PLAN_FEATURES.some(f=>f.id===feature))return denied('OPERATION_UNMAPPED');
+ if(operation.roles[authorization.role]!=='role_matches')return denied('ROLE_UNCONFIRMED');
+ if(!planIncludesFeature(canonical.id,feature))return denied('PLAN_EXCLUDES_MODULE');
+ if(certification?.capability!==feature||certification.stage!=='certified'||!certification.evidenceId||!certification.certifiedBy||!Number.isFinite(Date.parse(certification.certifiedAt)))return denied('CERTIFICATION_REQUIRED');
+ if(quota&&evaluateCandidateQuota(canonical,quota.resource,quota.current,quota.delta)!=='WITHIN_CANDIDATE_LIMIT')return denied('QUOTA_UNCONFIRMED_OR_EXCEEDED');
+ return {eligible:true,code:'CANDIDATE_ONLY',commercialEnabled:false,requiresDurableReservation:true};
+}

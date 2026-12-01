@@ -1,3 +1,4 @@
+import {saveQuoteDraft} from '@/api/quoteDraft';
 import { quoteConversionError, quoteSaleState } from '@/components/pos/saleInteraction';
 import { useI18n } from '@/i18n';
 import React, { useState, useRef } from 'react';
@@ -38,6 +39,7 @@ export default function GestionCotizaciones({ clienteId, ordenTrabajoId, user, u
   const { toast } = useToast();
   const [pendingConversion, setPendingConversion] = useState(null);
   const savingRef = useRef(false);
+  const draftAttempt = useRef(null);
   const sendingRef = useRef(false);
   const [sendingQuote, setSendingQuote] = useState(false);
 
@@ -78,10 +80,9 @@ export default function GestionCotizaciones({ clienteId, ordenTrabajoId, user, u
     }
   };
 
-  const withOrgId = (data) => ({ ...data, organization_id: organizationId });
 
   const createCotizacionMutation = useMutation({
-    mutationFn: (/** @type {Record<string, any>} */ data) => base44.entities.Cotizacion.create(withOrgId(data)),
+    mutationFn: (/** @type {Record<string, any>} */ data) => saveQuoteDraft({data,quote:null,organizationId,branchId:organizationWide?null:branchId,attempt:draftAttempt}),
     onSettled: () => { savingRef.current = false; },
     onError: (/** @type {any} */ error) => toast({ variant: 'destructive', title: 'No se guardó la cotización', description: error?.response?.data?.error || error?.message || 'Reintentá después de verificar los datos.' }),
     onSuccess: (nuevaCotizacion) => {
@@ -90,7 +91,7 @@ export default function GestionCotizaciones({ clienteId, ordenTrabajoId, user, u
   });
 
   const updateCotizacionMutation = useMutation({
-    mutationFn: (/** @type {{id: string, data: Record<string, any>}} */ { id, data }) => base44.entities.Cotizacion.update(id, data),
+    mutationFn: (/** @type {{id: string, data: Record<string, any>}} */ { id, data }) => saveQuoteDraft({data,quote:{...editingCotizacion,id},organizationId,branchId:organizationWide?null:branchId,attempt:draftAttempt}),
     onSettled: () => { savingRef.current = false; },
     onError: (/** @type {any} */ error) => toast({ variant: 'destructive', title: 'No se actualizó la cotización', description: error?.response?.data?.error || error?.message || 'Reintentá después de verificar los datos.' }),
     onSuccess: () => {
@@ -286,7 +287,7 @@ export default function GestionCotizaciones({ clienteId, ordenTrabajoId, user, u
       cliente_id: clienteActual,
       vendedor_id: user.id,
       vendedor_nombre: user.full_name || user.email,
-      orden_trabajo_id: ordenTrabajoId || null,
+      orden_trabajo_id: ordenTrabajoId || editingCotizacion?.orden_trabajo_id || null,
       items: items,
       subtotal: totales.subtotal,
       descuento_total: totales.descuentoTotal,
@@ -683,6 +684,7 @@ export default function GestionCotizaciones({ clienteId, ordenTrabajoId, user, u
                           <Input
                             type="number"
                             value={item.precio_unitario}
+                        disabled={!!(item.referencia_id||item.item_id)}
                             onChange={(e) => updateItem(idx, 'precio_unitario', e.target.value)}
                             className="h-9"
                           />

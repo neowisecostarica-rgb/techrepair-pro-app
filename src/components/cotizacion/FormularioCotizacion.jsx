@@ -1,3 +1,4 @@
+import {saveQuoteDraft} from '@/api/quoteDraft';
 import { useI18n } from '@/i18n';
 import React, { useState, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,7 +12,6 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Plus, Trash2, Search, Package, AlertCircle, UserPlus } from 'lucide-react';
-import { withOrgId } from '@/components/hooks/useOrgData';
 import CrearClienteRapido from './CrearClienteRapido';
 import { useToast } from '@/components/ui/use-toast';
 
@@ -44,6 +44,7 @@ export default function FormularioCotizacion({
   const [showCrearCliente, setShowCrearCliente] = useState(false);
   const queryClient = useQueryClient();
   const savingRef = useRef(false);
+  const draftAttempt = useRef(null);
 
   const clienteActual = clienteId || clienteSeleccionadoInterno;
 
@@ -64,7 +65,7 @@ export default function FormularioCotizacion({
   });
 
   const createCotizacionMutation = useMutation({
-    mutationFn: (/** @type {Record<string, any>} */ data) => base44.entities.Cotizacion.create(withOrgId(data, userAccount)),
+    mutationFn: (/** @type {Record<string, any>} */ data) => saveQuoteDraft({data,quote:null,organizationId,branchId:organizationWide?null:branchId,attempt:draftAttempt}),
     onSettled: () => { savingRef.current = false; },
     onError: (/** @type {any} */ error) => toast({ variant: 'destructive', title: 'No se guardó la cotización', description: error?.response?.data?.error || error?.message || 'Verificá los datos y reintentá.' }),
     onSuccess: (nuevaCotizacion) => {
@@ -75,7 +76,7 @@ export default function FormularioCotizacion({
   });
 
   const updateCotizacionMutation = useMutation({
-    mutationFn: (/** @type {{id: string, data: Record<string, any>}} */ { id, data }) => base44.entities.Cotizacion.update(id, data),
+    mutationFn: (/** @type {{id: string, data: Record<string, any>}} */ { id, data }) => saveQuoteDraft({data,quote:{...cotizacionEditar,id},organizationId,branchId:organizationWide?null:branchId,attempt:draftAttempt}),
     onSettled: () => { savingRef.current = false; },
     onError: (/** @type {any} */ error) => toast({ variant: 'destructive', title: 'No se actualizó la cotización', description: error?.response?.data?.error || error?.message || 'Verificá los datos y reintentá.' }),
     onSuccess: (cotizacionActualizada) => {
@@ -411,6 +412,7 @@ export default function FormularioCotizacion({
                       <Input
                         type="number"
                         value={item.precio_unitario}
+                        disabled={!!(item.referencia_id||item.item_id)}
                         onChange={(e) => updateItem(idx, 'precio_unitario', e.target.value)}
                         className="h-9"
                       />

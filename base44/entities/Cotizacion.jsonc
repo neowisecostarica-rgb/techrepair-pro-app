@@ -37,6 +37,8 @@
         "write": false
       }
     },
+    "draft_operation_id": {"type":"string","rls":{"read":false,"write":false}},
+    "draft_request_fingerprint": {"type":"string","rls":{"read":false,"write":false}},
     "version": {
       "type": "string",
       "description": "Versi\u00f3n de la cotizaci\u00f3n (ej: v1.0, v1.1)"

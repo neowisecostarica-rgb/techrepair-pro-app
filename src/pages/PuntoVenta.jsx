@@ -1,3 +1,4 @@
+import { refreshConfirmedSaleViews } from '@/components/pos/operationalRefresh';
 import { quoteConversionError, confirmedSale, createAttemptCategoryLoader } from '@/components/pos/saleInteraction';
 import { useI18n } from '@/i18n';
 import React, { useState, useEffect, useRef } from 'react';
@@ -370,16 +371,7 @@ function PuntoVentaContent() {
       const warrantyStatus = postSalePending || recovered ? 'review' : await emitirGarantiaAutomatica(venta);
       setReceiptContext(previous => previous ? { ...previous, warrantyStatus } : previous);
       if (postSalePending) toast({ title: 'Venta registrada', description: 'Procesos posteriores pendientes de conciliación. No repitás el cobro.' });
-      queryClient.invalidateQueries({ queryKey: ['garantias-venta'] });
-      queryClient.invalidateQueries({ queryKey: ['ventas'] });
-      queryClient.invalidateQueries({ queryKey: ['inventario'] });
-      queryClient.invalidateQueries({ queryKey: ['cotizaciones'] });
-      queryClient.invalidateQueries({ queryKey: ['cotizaciones-ventas'] });
-      queryClient.invalidateQueries({ queryKey: ['ordenes'] });
-      queryClient.invalidateQueries({ queryKey: ['mis-ordenes'] });
-      queryClient.invalidateQueries({ queryKey: ['todas-ordenes'] });
-      queryClient.invalidateQueries({ queryKey: ['expediente-ot'] });
-      queryClient.invalidateQueries({ queryKey: ['expediente-ventas'] });
+      void refreshConfirmedSaleViews(queryClient);
 
     },
     onError: (error) => {

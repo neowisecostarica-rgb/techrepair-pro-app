@@ -34,6 +34,7 @@ import {
 import TenantManageDialog from '@/components/superadmin/TenantManageDialog';
 import AuditPanel from '@/components/superadmin/AuditPanel';
 import CertificationPanel from '@/components/superadmin/CertificationPanel';
+import PlanMatrixPanel from '@/components/superadmin/PlanMatrixPanel';
 import PilotPanel from '@/components/superadmin/PilotPanel';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { UserCog, MoreHorizontal } from 'lucide-react';
@@ -843,6 +844,7 @@ function SaasContent() {
               <Button variant="outline" onClick={() => navigate(consoleSectionUrl('organizations'))}>Administrar paquetes</Button>
             </CardContent>
           </Card>
+          <PlanMatrixPanel/>
           <CommercialEntitlementsPanel organizations={organizations} entitlements={entitlementsByOrg} accounts={allUserAccounts} onManage={org=>{setManageInitialTab('detalles');setManageOrg(org)}}/>
           <CommercialCatalogEditor key={user?.id} userId={user?.id}/>
         </div>

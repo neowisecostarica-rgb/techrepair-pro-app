@@ -1,6 +1,7 @@
 import {createClientFromRequest} from 'npm:@base44/sdk@0.8.25';
 import {resolveAuthorizedContext} from './_shared/userAuthorization.ts';
 import {CATALOG_VERSION,normalizePrices} from './catalogPolicy.ts';
+import {handleCapabilityRelease} from './capabilityReleasePolicy.ts';
 const reply=(data,status=200)=>Response.json(data,{status});
 const project=r=>({id:r.id, catalog_version:r.catalog_version, parent_revision_id:r.parent_revision_id??null, prices:normalizePrices(r.prices), saved_at:r.saved_at});
 Deno.serve(async req=>{
@@ -12,6 +13,10 @@ Deno.serve(async req=>{
   if(!auth.ok||auth.role!=='SUPER_ADMIN'||!auth.isSuperAdmin||auth.isImpersonating)return reply({error:'SUPERADMIN_REQUIRED'},403);
   const b=await req.json().catch(()=>null);
   if(!b||typeof b!=='object'||Array.isArray(b))return reply({error:'INVALID_REQUEST'},400);
+  if(b.action==='readCapabilityQa'||b.action==='requestCapabilityQa'){
+   if(auth.scope!=='PLATFORM'||auth.principalClass!=='PLATFORM_ADMIN'||auth.isImpersonating!==false)return reply({error:'SUPERADMIN_REQUIRED'},403);
+   return await handleCapabilityRelease({body:b,svc:base.asServiceRole.entities.CapabilityRelease,actorId:user.id});
+  }
   const svc=base.asServiceRole.entities.CommercialCatalogRevision;
   if(b.action==='read'){
    const rows=await svc.filter({catalog_version:CATALOG_VERSION},'-created_date',20);

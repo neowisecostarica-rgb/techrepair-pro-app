@@ -34,6 +34,7 @@ import {
 import TenantManageDialog from '@/components/superadmin/TenantManageDialog';
 import AuditPanel from '@/components/superadmin/AuditPanel';
 import CertificationPanel from '@/components/superadmin/CertificationPanel';
+import CapabilityQaRegistry from '@/components/superadmin/CapabilityQaRegistry';
 import PlanMatrixPanel from '@/components/superadmin/PlanMatrixPanel';
 import PilotPanel from '@/components/superadmin/PilotPanel';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
@@ -809,7 +810,7 @@ function SaasContent() {
         {organizations.map(org=><div key={org.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3"><div className="min-w-0"><p className="font-medium break-all">{org.name}</p><p className="text-sm text-slate-600">{allUserAccounts.filter(account=>account.organization_id===org.id).length} · {t('residual.users','Usuarios')}</p></div><Button variant="outline" size="sm" onClick={()=>{setManageInitialTab('usuarios');setManageOrg(org)}}>{t('saas.manageUsers','Administrar usuarios')}</Button></div>)}
       </CardContent></Card>}
 
-      {consoleSection === 'certification' && <CertificationPanel/>}
+      {consoleSection === 'certification' && <div className="space-y-4"><CapabilityQaRegistry key={authUser?.id} userId={authUser?.id}/><CertificationPanel/></div>}
       {consoleSection === 'pilot' && <PilotPanel organizations={organizations} pilotByOrg={adminOverview?.pilotByOrg}/>}
 
       {consoleSection === 'advertising' && <div className="space-y-4"><AdConfiguration organizations={organizations} userId={user?.id}/><AdPlacementPreview/></div>}

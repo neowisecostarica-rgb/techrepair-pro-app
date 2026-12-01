@@ -1,0 +1,52 @@
+{
+  "name": "CapabilityRelease",
+  "type": "object",
+  "description": "Append-only administrative QA requests, never a commercial entitlement authority. Certification and grant disabled pending durable concurrency and authenticated QA.",
+  "properties": {
+    "capability": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "string"
+    },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "locked",
+        "admin_qa",
+        "certified"
+      ],
+      "default": "locked"
+    },
+    "evidenceId": {
+      "type": "string"
+    },
+    "certifiedBy": {
+      "type": "string"
+    },
+    "certifiedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "requestedBy": {
+      "type": "string"
+    },
+    "requestedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "capability",
+    "revision",
+    "stage",
+    "requestedBy",
+    "requestedAt"
+  ],
+  "rls": {
+    "create": false,
+    "read": false,
+    "update": false,
+    "delete": false
+  }
+}

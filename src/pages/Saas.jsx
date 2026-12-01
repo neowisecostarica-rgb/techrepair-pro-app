@@ -32,6 +32,8 @@ import {
 } from '@/api/identity';
 import TenantManageDialog from '@/components/superadmin/TenantManageDialog';
 import AuditPanel from '@/components/superadmin/AuditPanel';
+import CertificationPanel from '@/components/superadmin/CertificationPanel';
+import PilotPanel from '@/components/superadmin/PilotPanel';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { UserCog, MoreHorizontal } from 'lucide-react';
 
@@ -171,7 +173,11 @@ function SaasContent() {
 
   const { data: adminOverview, isLoading: adminOverviewLoading, isError: adminOverviewFailed, error: adminOverviewError, refetch: reloadAdminOverview } = useQuery({
     queryKey: ['identity', 'admin-overview'],
-    queryFn: getIdentityAdminOverview,
+    queryFn: async () => {
+      const result = await getIdentityAdminOverview();
+      if (!Array.isArray(result?.organizations) || !Array.isArray(result?.accounts) || !Array.isArray(result?.auditLogs) || !result?.entitlements || typeof result.entitlements !== 'object') throw new Error('Respuesta administrativa incompleta');
+      return result;
+    },
     enabled: !authIsImpersonating,
   });
   const organizations = adminOverview?.organizations || [];
@@ -424,7 +430,7 @@ function SaasContent() {
   const filteredOrgs = organizations.filter(org => {
     const matchesSearch = org.name?.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === 'all' || org.status === statusFilter;
-    const effectivePaquete = entitlementsByOrg[org.id]?.package_id || 'core';
+    const effectivePaquete = entitlementsByOrg[org.id]?.package_id || 'unknown';
     const matchesPlan = planFilter === 'all' || effectivePaquete === planFilter;
     return matchesSearch && matchesStatus && matchesPlan;
   });
@@ -495,7 +501,7 @@ function SaasContent() {
             {consoleSection === 'overview' && <p className="mt-1 text-sm text-slate-600">{t('saas.consoleSubtitle','Administración de organizaciones, operación comercial y estado de plataforma')}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={() => { reloadAdminOverview(); retrySecondaryQueries(); }}>{t('saas.refresh','Actualizar')}</Button>
+            <Button type="button" variant="outline" onClick={() => { reloadAdminOverview(); retryBranchesQuery(); retryOrdersQuery(); retryWarrantiesQuery(); retryPartnersQuery(); queryClient.invalidateQueries({queryKey:['super-admin-platform-activity']}); }}>{t('saas.refresh','Actualizar')}</Button>
             {['overview','organizations'].includes(consoleSection) && <Button onClick={() => setShowModal(true)} className="bg-teal-700 hover:bg-teal-800" disabled={authIsImpersonating}><Plus className="w-4 h-4 mr-2" />{t('saas.createOrg','Crear organización')}</Button>}
           </div>
         </div>
@@ -645,9 +651,9 @@ function SaasContent() {
                     // P1: Datos derivados para mejorar display
                     const normalizedCurrency = normalizeCurrency(org.currency);
                     const entitlement = entitlementsByOrg[org.id];
-                    const packageName = entitlement?.package_id || 'core';
+                    const packageName = entitlement?.package_id || '—';
                     const entitlementSource = entitlement?.source || 'legacy_fallback';
-                    const billingStatus = entitlement?.billing_status || 'active';
+                    const billingStatus = entitlement?.billing_status || '—';
                     const billingInterval = entitlement?.billing_interval || 'monthly';
                     const licenseStatus = entitlement?.license_status || (entitlementSource === 'legacy_compatibility' ? 'active' : 'pending');
                     const renewalAt = entitlement?.renewal_at || entitlement?.current_period_end || null;
@@ -708,7 +714,7 @@ function SaasContent() {
                           {!tenantReady && branchesVerified && <p className="mt-1 max-w-[180px] text-[11px] leading-4 text-slate-500">{!provisioningReady ? t('saas.initialConfigPending','Configuración inicial pendiente') : !hasPrimaryBranch ? t('saas.missingBranch','Falta sucursal') : !hasAdmin ? t('saas.missingAdmin','Falta administrador principal') : !commercialReady ? t('saas.missingPackage','Falta paquete') : !licenseReady ? t('saas.licensePending','Licencia pendiente') : t('saas.accessSuspended','Acceso suspendido')}</p>}
                         </td>
                         <td className="hidden xl:table-cell p-3 text-xs text-slate-600">
-                          {new Date(org.created_date).toLocaleDateString('es-ES')}
+                          {org.created_date ? new Date(org.created_date).toLocaleDateString(locale) : '—'}
                         </td>
                         <td className="hidden 2xl:table-cell p-3 text-sm text-slate-700">{stats.users}</td>
                         <td className="hidden 2xl:table-cell p-3 text-sm text-slate-700">{stats.branches === null ? '—' : stats.branches}</td>
@@ -717,7 +723,7 @@ function SaasContent() {
                             <Button
                               size="sm"
                               onClick={() => handleImpersonate(org)}
-                              disabled={authIsImpersonating || impersonating || org.status !== 'active'}
+                              disabled={authIsImpersonating || impersonating || org.status !== 'active' || adminOverview?.pilotByOrg?.[org.id]?.enabled === true}
                               className="text-xs bg-slate-800 hover:bg-slate-900"
                               title={org.status !== 'active' ? t('saas.orgMustBeActive','La organización debe estar activa') : t('saas.enterOrgContext','Entrar al contexto de la organización')}
                             >
@@ -791,14 +797,8 @@ function SaasContent() {
         {organizations.map(org=><div key={org.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3"><div className="min-w-0"><p className="font-medium break-all">{org.name}</p><p className="text-sm text-slate-600">{allUserAccounts.filter(account=>account.organization_id===org.id).length} · {t('residual.users','Usuarios')}</p></div><Button variant="outline" size="sm" onClick={()=>{setManageInitialTab('usuarios');setManageOrg(org)}}>{t('saas.manageUsers','Administrar usuarios')}</Button></div>)}
       </CardContent></Card>}
 
-      {consoleSection === 'pilot' && (
-        <Card className="border border-slate-200 shadow-sm bg-white">
-          <CardHeader><CardTitle className="text-lg">{t('saas.pilot','Control de piloto')}</CardTitle></CardHeader>
-          <CardContent>
-            <p className="text-sm text-slate-600">{t('saas.pilotUnavailable','Estado de piloto no disponible en esta consulta.')}</p><p className="mt-2 text-sm text-slate-600">{t('saas.pilotReadOnly','Consulta de solo lectura; ninguna configuración de piloto se modifica aquí.')}</p>
-          </CardContent>
-        </Card>
-      )}
+      {consoleSection === 'certification' && <CertificationPanel/>}
+      {consoleSection === 'pilot' && <PilotPanel organizations={organizations} pilotByOrg={adminOverview?.pilotByOrg}/>}
 
       {consoleSection === 'advertising' && <div className="space-y-4"><AdConfiguration organizations={organizations} userId={user?.id}/><AdPlacementPreview/></div>}
       {consoleSection === 'commercial' && (
@@ -1114,7 +1114,7 @@ function SaasContent() {
       </div>
       </div>
 
-      {manageOrg && <TenantManageDialog key={`${manageOrg.id}:${manageInitialTab}`} organization={manageOrg} initialTab={manageInitialTab} onClose={() => setManageOrg(null)} onEnterContext={()=>handleImpersonate(manageOrg)} />}
+      {manageOrg && <TenantManageDialog key={`${manageOrg.id}:${manageInitialTab}`} organization={manageOrg} initialTab={manageInitialTab} onClose={() => setManageOrg(null)} onEnterContext={()=>handleImpersonate(manageOrg)} contextBlocked={adminOverview?.pilotByOrg?.[manageOrg.id]?.enabled === true || impersonating} />}
     </>
   );
 }

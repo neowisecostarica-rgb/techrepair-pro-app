@@ -251,6 +251,15 @@ export const MENU_ITEMS = [
     platformRoles: ['SUPER_ADMIN'],
   },
   {
+    label: 'Certificación',
+    i18nKey: 'saas.navCertification',
+    path: 'Saas',
+    hash: 'certification',
+    icon: ShieldCheck,
+    category: 'CONTROL',
+    platformRoles: ['SUPER_ADMIN'],
+  },
+  {
     label: 'Estado de plataforma',
     i18nKey: 'nav.health',
     path: 'Saas',

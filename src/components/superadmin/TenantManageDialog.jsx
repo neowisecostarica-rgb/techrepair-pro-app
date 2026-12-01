@@ -27,7 +27,7 @@ const ROLES = [
   { value: 'CUSTOMER_SERVICE', label: 'Servicio al cliente' },
 ];
 
-export default function TenantManageDialog({ organization, onClose, initialTab = 'detalles', onEnterContext }) {
+export default function TenantManageDialog({ organization, onClose, initialTab = 'detalles', onEnterContext, contextBlocked = false }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [tab, setTab] = useState(initialTab);
@@ -143,12 +143,12 @@ export default function TenantManageDialog({ organization, onClose, initialTab =
           <TabsContent value="usuarios">
             <p className="mb-3 text-sm text-slate-600">Consulta de plataforma. Para modificar accesos, entra al contexto autorizado de la organización.</p>
             {accountsError ? <Button variant="outline" onClick={()=>retryAccounts()}>Reintentar consulta</Button> : loadingAccounts ? <p role="status">Cargando usuarios…</p> : <div className="space-y-2">{accounts.map(a=><div key={a.id} className="rounded-lg border p-3"><p className="font-medium break-all">{a.user_email}</p><p className="text-xs text-slate-600">{a.role} · {a.status}</p></div>)}{!accounts.length&&<p>Sin usuarios en la consulta.</p>}</div>}
-            {organization.status==='active'&&<Button className="mt-3" onClick={onEnterContext}>Entrar al contexto autorizado</Button>}
+            {organization.status==='active'&&<Button className="mt-3" disabled={contextBlocked} onClick={onEnterContext}>Entrar al contexto autorizado</Button>}
           </TabsContent>
           <TabsContent value="sucursales">
             <p className="mb-3 text-sm text-slate-600">Consulta de plataforma. Los cambios requieren contexto autorizado.</p>
             {branchesError ? <Button variant="outline" onClick={()=>retryBranches()}>Reintentar consulta</Button> : loadingBranches ? <p role="status">Cargando sucursales…</p> : <div className="space-y-2">{orgBranches.map(b=><div key={b.id} className="rounded-lg border p-3"><p className="font-medium">{b.name}</p><p className="text-xs text-slate-600">{b.active?'Activa':'Inactiva'}</p></div>)}{!orgBranches.length&&<p>Sin sucursales en la consulta.</p>}</div>}
-            {organization.status==='active'&&<Button className="mt-3" onClick={onEnterContext}>Entrar al contexto autorizado</Button>}
+            {organization.status==='active'&&<Button className="mt-3" disabled={contextBlocked} onClick={onEnterContext}>Entrar al contexto autorizado</Button>}
           </TabsContent>
         </Tabs>
       </DialogContent>

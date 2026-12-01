@@ -1,4 +1,4 @@
-export const CONSOLE_SECTIONS = ['overview', 'activity', 'organizations', 'users', 'commercial', 'advertising', 'health', 'audit', 'pilot'];
+export const CONSOLE_SECTIONS = ['overview', 'activity', 'organizations', 'users', 'commercial', 'advertising', 'certification', 'health', 'audit', 'pilot'];
 
 export function getConsoleSection({ search = '', hash = '' }) {
   const requested = new URLSearchParams(search).get('section') ?? hash.slice(1);

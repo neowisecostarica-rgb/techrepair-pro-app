@@ -1430,7 +1430,11 @@ Deno.serve(async (req) => {
         organizations: (organizations || []).map(sanitizeOrganization),
         entitlements: Object.fromEntries(organizationEntitlements.map((item) => [item.organization_id, item.entitlement])),
         accounts: (accounts || []).map(sanitizeUserAccount),
-        auditLogs: (auditLogs || []).map(projectSuperAdminAudit)
+        auditLogs: (auditLogs || []).map(projectSuperAdminAudit),
+        pilotByOrg: Object.fromEntries((organizations || []).map(organization => {
+          const pilot = inspectControlledPilotConfiguration(organization);
+          return [organization.id, { enabled: pilot.enabled, configurationValid: pilot.valid }];
+        }))
       });
     }
     if (action === "adminSetEntitlement") {

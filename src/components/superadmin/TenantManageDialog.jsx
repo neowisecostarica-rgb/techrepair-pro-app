@@ -20,10 +20,10 @@ const ROLES = [
   { value: 'CUSTOMER_SERVICE', label: 'Servicio al cliente' },
 ];
 
-export default function TenantManageDialog({ organization, onClose }) {
+export default function TenantManageDialog({ organization, onClose, initialTab = 'detalles' }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const [tab, setTab] = useState('detalles');
+  const [tab, setTab] = useState(initialTab);
   const [details, setDetails] = useState({
     name: organization?.name || '',
     legal_name: organization?.legal_name || '',
@@ -32,13 +32,13 @@ export default function TenantManageDialog({ organization, onClose }) {
     direccion_comercial: organization?.direccion_comercial || '',
   });
 
-  const { data: accounts = [], isLoading: loadingAccounts } = useQuery({
+  const { data: accounts = [], isLoading: loadingAccounts, isError: accountsError, refetch: retryAccounts } = useQuery({
     queryKey: ['identity', 'accounts', organization?.id],
     queryFn: () => adminListIdentityAccounts(organization.id).then(r => r.accounts),
     enabled: !!organization?.id,
   });
 
-  const { data: branches = [] } = useQuery({
+  const { data: branches = [], isLoading: loadingBranches, isError: branchesError, refetch: retryBranches } = useQuery({
     queryKey: ['tenant-branches', organization?.id],
     queryFn: () => adminListIdentityBranches(organization.id).then(r => r.branches),
     enabled: !!organization?.id,
@@ -94,7 +94,7 @@ export default function TenantManageDialog({ organization, onClose }) {
 
   return (
     <Dialog open={!!organization} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="w-[calc(100%-1rem)] max-w-3xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-xl">
             <Building2 className="w-5 h-5 text-slate-600" />
@@ -115,12 +115,12 @@ export default function TenantManageDialog({ organization, onClose }) {
           {/* Detalles */}
           <TabsContent value="detalles">
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div><Label>Nombre comercial</Label><Input value={details.name} onChange={e => setDetails({ ...details, name: e.target.value })} /></div>
                 <div><Label>Razón social</Label><Input value={details.legal_name} onChange={e => setDetails({ ...details, legal_name: e.target.value })} /></div>
                 <div><Label>Teléfono</Label><Input value={details.telefono_negocio} onChange={e => setDetails({ ...details, telefono_negocio: e.target.value })} /></div>
                 <div><Label>Email</Label><Input type="email" value={details.email} onChange={e => setDetails({ ...details, email: e.target.value })} /></div>
-                <div className="col-span-2"><Label>Dirección comercial</Label><Input value={details.direccion_comercial} onChange={e => setDetails({ ...details, direccion_comercial: e.target.value })} /></div>
+                <div className="sm:col-span-2"><Label>Dirección comercial</Label><Input value={details.direccion_comercial} onChange={e => setDetails({ ...details, direccion_comercial: e.target.value })} /></div>
               </div>
               <div className="flex justify-end">
                 <Button onClick={handleSaveDetails} disabled={updateDetailsMutation.isPending} className="bg-teal-700 hover:bg-teal-800">
@@ -132,12 +132,12 @@ export default function TenantManageDialog({ organization, onClose }) {
 
           {/* Usuarios */}
           <TabsContent value="usuarios">
-            <UserTab accounts={accounts} loading={loadingAccounts} branches={orgBranches} onInvite={inviteMutation.mutate} onUpdate={updateAccountMutation.mutate} />
+            {accountsError || branchesError ? <div role="alert" className="p-3 text-sm">No se pudo consultar usuarios o sucursales. <Button variant="outline" onClick={()=>{retryAccounts();retryBranches()}}>Reintentar</Button></div> : <UserTab accounts={accounts} loading={loadingAccounts || loadingBranches} branches={orgBranches} onInvite={inviteMutation.mutate} onUpdate={updateAccountMutation.mutate} />}
           </TabsContent>
 
           {/* Sucursales */}
           <TabsContent value="sucursales">
-            <BranchTab branches={orgBranches} onCreate={branchMutation.mutate} onLifecycle={branchMutation.mutate} />
+            {loadingBranches ? <p role="status">Cargando sucursales…</p> : branchesError ? <div role="alert">No se pudo consultar sucursales. <Button variant="outline" onClick={()=>retryBranches()}>Reintentar</Button></div> : <BranchTab branches={orgBranches} onCreate={branchMutation.mutate} onLifecycle={branchMutation.mutate} />}
           </TabsContent>
         </Tabs>
       </DialogContent>
@@ -180,7 +180,7 @@ function UserTab({ accounts, loading, branches, onInvite, onUpdate }) {
       )}
       <div className="space-y-2">
         {accounts.map(a => (
-          <div key={a.id} className="flex items-center justify-between p-3 border border-slate-200 rounded-lg">
+          <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 p-3 border border-slate-200 rounded-lg">
             <div>
               <p className="text-sm font-medium text-slate-900">{a.user_email}</p>
               <p className="text-xs text-slate-500">{a.role} · {a.status}</p>
@@ -241,7 +241,7 @@ function BranchTab({ branches, onCreate, onLifecycle }) {
       )}
       <div className="space-y-2">
         {branches.map(b => (
-          <div key={b.id} className="flex items-center justify-between p-3 border border-slate-200 rounded-lg">
+          <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 p-3 border border-slate-200 rounded-lg">
             <div>
               <p className="text-sm font-medium text-slate-900">{b.name} {b.is_primary && <Badge className="ml-1 bg-teal-50 text-teal-800 border-0 text-xs">Principal</Badge>}</p>
               <p className="text-xs text-slate-500">{b.address || 'Sin dirección'} · {b.phone || 'Sin teléfono'}</p>

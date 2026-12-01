@@ -4,6 +4,7 @@ import AdConfiguration from '@/components/advertising/AdConfiguration';
 import CommercialCatalogEditor from '@/components/superadmin/CommercialCatalogEditor';
 import AdPlacementPreview from '@/components/advertising/AdPlacementPreview';
 import { useI18n } from '@/i18n';
+import { MENU_ITEMS } from '@/config/menuConfig';
 import React, { useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
@@ -16,7 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Building2, Plus, Search, ShieldAlert, AlertCircle } from 'lucide-react';
 import PlatformActivityMetrics from '@/components/superadmin/PlatformActivityMetrics';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { CONSOLE_SECTIONS, getConsoleSection, consoleSectionUrl } from '@/components/superadmin/consoleNavigation';
+import { getConsoleSection, consoleSectionUrl } from '@/components/superadmin/consoleNavigation';
 import PageGuard from '../components/guards/PageGuard';
 import { useAuthContext } from '../components/contexts/AuthContext';
 import { useToast } from '@/components/ui/use-toast';
@@ -113,7 +114,8 @@ function SaasContent() {
   const { toast } = useToast();
   const location = useLocation();
   const consoleSection = getConsoleSection(location);
-  const sectionLabel = t(`nav.${consoleSection}`, consoleSection);
+  const sectionItem = MENU_ITEMS.find(item => item.path === 'Saas' && item.hash === consoleSection);
+  const sectionLabel = t(sectionItem?.i18nKey, sectionItem?.label || consoleSection);
   useEffect(() => {
     window.scrollTo(0, 0);
     document.querySelectorAll('[data-trp-scroll-root]').forEach(el => { el.scrollTop = 0; });
@@ -139,6 +141,7 @@ function SaasContent() {
   const [planFilter, setPlanFilter] = useState('all');
   const [justCreadaOrgId, setJustCreadaOrgId] = useState(null);
   const [manageOrg, setManageOrg] = useState(null);
+  const [manageInitialTab, setManageInitialTab] = useState('detalles');
   const [impersonating, setImpersonating] = useState(false);
 
   // P1: Estado para selects del modal
@@ -481,121 +484,40 @@ function SaasContent() {
 
   return (
     <>
-      <div id="overview" className="min-h-screen min-w-0 bg-[#f6f8fb] px-4 py-6 sm:p-6 lg:p-8 scroll-mt-6">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between mb-8">
+      <div id="overview" className="min-w-0 scroll-mt-6">
+      <div className="space-y-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <h1 className="text-3xl font-semibold tracking-tight text-slate-950 mb-1">{consoleSection === 'overview' ? t('saas.consoleTitle','TRP Platform Console') : sectionLabel}</h1>
-            <p className="text-slate-600">{t('saas.consoleSubtitle','Administración de organizaciones, operación comercial y estado de plataforma')}</p>
-            {user && (
-              <div className="flex flex-wrap items-center gap-2 mt-3">
-                <Badge className="bg-slate-800 text-white border-0">
-                  {t('saas.platformAdmin','🔒 Administración de plataforma')}
-                </Badge>
-                <span className="min-w-0 break-all text-sm text-slate-600 font-mono">{user.email}</span>
-              </div>
-            )}
+            <p className="text-xs font-semibold uppercase tracking-widest text-teal-700">TRP Command Center</p>
+            <h1 className="mt-1 text-2xl sm:text-3xl font-semibold tracking-tight text-slate-950">{consoleSection === 'overview' ? t('saas.executiveOverview','Resumen ejecutivo') : sectionLabel}</h1>
+            {consoleSection === 'overview' && <p className="mt-1 text-sm text-slate-600">{t('saas.consoleSubtitle','Administración de organizaciones, operación comercial y estado de plataforma')}</p>}
           </div>
-          <div className="flex flex-wrap gap-3">
-            <Button
-              onClick={() => base44.auth.logout()}
-              variant="outline"
-              className="border-slate-300"
-            >
-              {t('saas.logout','Cerrar Sesión')}
-            </Button>
-            <Button
-              onClick={() => setShowModal(true)}
-              className="bg-slate-800 hover:bg-slate-900"
-              disabled={authIsImpersonating}
-            >
-              <Plus className="w-5 h-5 mr-2" />
-              {t('saas.createOrg','Crear organización')}
-            </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={() => { reloadAdminOverview(); retrySecondaryQueries(); }}>{t('saas.refresh','Actualizar')}</Button>
+            {['overview','organizations'].includes(consoleSection) && <Button onClick={() => setShowModal(true)} className="bg-teal-700 hover:bg-teal-800" disabled={authIsImpersonating}><Plus className="w-4 h-4 mr-2" />{t('saas.createOrg','Crear organización')}</Button>}
           </div>
         </div>
 
-      <Card className="border border-slate-200 shadow-sm bg-white">
-        <CardContent className="p-4 flex flex-wrap gap-2 items-center">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 mr-2">{t('saas.consoleNav','Platform Console')}</span>
-          {CONSOLE_SECTIONS.map(target => (
-            <Button key={target} type="button" variant={consoleSection === target ? 'default' : 'outline'} size="sm" aria-pressed={consoleSection === target} onClick={() => navigate(consoleSectionUrl(target))}>
-              {t(`nav.${target}`, target)}
-            </Button>
-          ))}
-        </CardContent>
-      </Card>
-
-      {/* Platform Metrics */}
-      {consoleSection === 'overview' && <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
-        <Card className="border border-slate-200 shadow-sm bg-white">
-          <CardContent className="p-5">
-            <div className="flex items-center gap-2 mb-2">
-              <Building2 className="w-5 h-5 text-blue-600" />
-              <p className="text-xs font-semibold text-slate-600">{t('saas.activeOrgs','Organizaciones activas')}</p>
-            </div>
-            <p className="text-3xl font-bold text-slate-900">
-              {organizations.filter(o => o.status === 'active').length}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border border-slate-200 shadow-sm bg-white">
-          <CardContent className="p-5">
-            <div className="flex items-center gap-2 mb-2">
-              <AlertCircle className="w-5 h-5 text-red-600" />
-              <p className="text-xs font-semibold text-slate-600">{t('saas.suspended','Suspendidas')}</p>
-            </div>
-            <p className="text-3xl font-bold text-slate-900">
-              {organizations.filter(o => o.status === 'suspended').length}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border border-slate-200 shadow-sm bg-white">
-          <CardContent className="p-5">
-            <div className="flex items-center gap-2 mb-2">
-              <ShieldAlert className="w-5 h-5 text-purple-600" />
-              <p className="text-xs font-semibold text-slate-600">{t('saas.commercialPackages','Paquetes comerciales')}</p>
-            </div>
-            <div className="text-xs space-y-1 mt-2">
-              <p className="text-slate-700">{t('saas.core','Core')}: <span className="font-bold">{planDistribution.core}</span></p>
-              <p className="text-slate-700">{t('saas.business','Business')}: <span className="font-bold">{planDistribution.advanced}</span></p>
-              <p className="text-slate-700">{t('saas.enterprise','Enterprise')}: <span className="font-bold">{planDistribution.enterprise}</span></p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border border-slate-200 shadow-sm bg-white">
-          <CardContent className="p-5">
-            <div className="flex items-center gap-2 mb-2">
-              <ShieldAlert className="w-5 h-5 text-green-600" />
-              <p className="text-xs font-semibold text-slate-600">{t('residual.activeUsers','Usuarios activos')}</p>
-            </div>
-            <p className="text-3xl font-bold text-slate-900">{totalActiveUsuarios}</p>
-            <p className="text-xs text-slate-600 mt-1">{t('saas.inActiveOrgs','En organizaciones activas')}</p>
-          </CardContent>
-        </Card>
-
-        <Card className={`border border-slate-200 shadow-sm ${totalHealthIssues === null || totalHealthIssues > 0 ? 'bg-amber-50' : 'bg-white'}`}>
-          <CardContent className="p-5">
-            <div className="flex items-center gap-2 mb-2">
-              <AlertCircle className={`w-5 h-5 ${totalHealthIssues > 0 ? 'text-amber-600' : 'text-slate-600'}`} />
-              <p className="text-xs font-semibold text-slate-600">{t('saas.integrityAlerts','Alertas de integridad')}</p>
-            </div>
-            <p className={`text-3xl font-bold ${totalHealthIssues > 0 ? 'text-amber-600' : 'text-green-600'}`}>
-              {totalHealthIssues === null ? '—' : totalHealthIssues}
-            </p>
-            <p className="text-xs text-slate-600 mt-1">{t('saas.dataIntegrity','Data integrity')}</p>
-          </CardContent>
-        </Card>
+      {consoleSection === 'overview' && <div className="space-y-4">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+          {[
+            {label:t('saas.organizationsTotal','Organizaciones'),value:organizations.length,target:'organizations',Icon:Building2},
+            {label:t('saas.activeOrgs','Organizaciones activas'),value:organizations.filter(o=>o.status==='active').length,target:'organizations',Icon:Building2},
+            {label:t('residual.activeUsers','Usuarios activos'),value:totalActiveUsuarios,target:'users',Icon:UserCog},
+            {label:t('saas.integrityAlerts','Alertas de integridad'),value:totalHealthIssues === null ? '—' : totalHealthIssues,target:'health',Icon:AlertCircle},
+          ].map(({label,value,target,Icon})=><button key={label} type="button" onClick={()=>navigate(consoleSectionUrl(target))} className="text-left rounded-xl border border-slate-200 bg-white p-4 hover:border-teal-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600"><Icon className="w-5 h-5 text-teal-700 mb-3"/><p className="text-xs font-medium text-slate-600">{label}</p><p className="mt-1 text-3xl font-semibold tabular-nums text-slate-950">{value}</p><p className="mt-2 text-xs text-teal-700">{t('saas.viewDetails','Ver detalle')} →</p></button>)}
+        </div>
+        <div className="grid gap-3 lg:grid-cols-2">
+          <Card><CardHeader className="pb-3"><CardTitle className="text-base">{t('saas.organizationsTotal','Organizaciones')}</CardTitle></CardHeader><CardContent className="space-y-3">
+            {[['active',t('saas.activePlural','Activas')],['suspended',t('saas.suspendedPlural','Suspendidas')],['other',t('saas.otherStatuses','Otros estados')]].map(([state,label])=>{const count=organizations.filter(o=>state==='other'?!['active','suspended'].includes(o.status):o.status===state).length;return <div key={state}><div className="flex justify-between text-sm mb-1"><span>{label}</span><span className="font-semibold tabular-nums">{count}</span></div><div className="h-2 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full bg-teal-600" style={{width:`${organizations.length?100*count/organizations.length:0}%`}} /></div></div>})}
+          </CardContent></Card>
+          <Card><CardHeader className="pb-3"><CardTitle className="text-base">{t('saas.currentPackages','Paquetes vigentes')}</CardTitle></CardHeader><CardContent className="space-y-3">
+            {Object.entries(planDistribution).map(([key,count])=><div key={key} className="flex items-center justify-between border-b border-slate-100 pb-2"><span className="text-sm">{key==='core'?'Core':key==='advanced'?'Business':'Enterprise'}</span><span className="font-semibold tabular-nums">{count}</span></div>)}
+            <Button variant="outline" size="sm" onClick={()=>navigate(consoleSectionUrl('commercial'))}>{t('saas.navCommercial','Comercial y planes')}</Button>
+          </CardContent></Card>
+        </div>
       </div>}
-
-      {/* Global Sales Metrics (Super Admin) */}
-      {!authIsImpersonating && consoleSection === 'overview' && (
-        <PlatformActivityMetrics organizations={organizations} />
-      )}
+      {!authIsImpersonating && ['overview','activity'].includes(consoleSection) && <PlatformActivityMetrics organizations={organizations} compact={consoleSection==='overview'} />}
 
       {/* System Health */}
       {missingSecondaryQueries.length > 0 && (
@@ -627,6 +549,7 @@ function SaasContent() {
                   <Badge className="bg-amber-200 text-amber-800 border-0">{healthChecks.orgsWithoutSucursales}</Badge>
                 </div>
               )}
+              {healthChecks.orgsWithoutSucursales > 0 && organizations.filter(org=>org.status==='active' && !allSucursales.some(b=>b.organization_id===org.id)).map(org=><div key={org.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2"><span className="text-sm break-all">{org.name}</span><Button variant="outline" size="sm" onClick={()=>{setManageInitialTab('sucursales');setManageOrg(org)}}>{t('residual.branches','Sucursales')}</Button></div>)}
               {healthChecks.usersWithoutOrg > 0 && (
                 <div className="flex items-center justify-between p-3 bg-amber-50 rounded-lg">
                   <span className="text-sm text-slate-700">{t('saas.usersWithoutOrg','Cuentas de usuario sin organización')}</span>
@@ -846,7 +769,7 @@ function SaasContent() {
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
-                                <DropdownMenuItem onClick={() => setManageOrg(org)}>
+                                <DropdownMenuItem onClick={() => { setManageInitialTab('detalles'); setManageOrg(org); }}>
                                   <Building2 className="w-4 h-4 mr-2" />Gestionar tenant
                                 </DropdownMenuItem>
                                 <DropdownMenuItem onClick={() => {
@@ -901,20 +824,23 @@ function SaasContent() {
 
       </>}
 
+      {consoleSection === 'users' && <Card><CardHeader><CardTitle className="text-base">{t('saas.usersByOrg','Usuarios por organización')}</CardTitle></CardHeader><CardContent className="space-y-2">
+        {organizations.length===0 && <p role="status" className="text-sm text-slate-600">{t('saas.noRecords','Sin registros en la consulta')}</p>}
+        {organizations.map(org=><div key={org.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3"><div className="min-w-0"><p className="font-medium break-all">{org.name}</p><p className="text-sm text-slate-600">{allUserAccounts.filter(account=>account.organization_id===org.id).length} · {t('residual.users','Usuarios')}</p></div><Button variant="outline" size="sm" onClick={()=>{setManageInitialTab('usuarios');setManageOrg(org)}}>{t('saas.manageUsers','Administrar usuarios')}</Button></div>)}
+      </CardContent></Card>}
+
       {consoleSection === 'pilot' && (
         <Card className="border border-slate-200 shadow-sm bg-white">
           <CardHeader><CardTitle className="text-lg">{t('saas.pilot','Control de piloto')}</CardTitle></CardHeader>
           <CardContent>
-            <p className="text-sm text-slate-600">Vista informativa del piloto controlado. Las protecciones y mutaciones permanecen gobernadas por backend; esta consola no ofrece controles que todavía no tengan una operación canónica segura.</p>
+            <p className="text-sm text-slate-600">{t('saas.pilotUnavailable','Estado de piloto no disponible en esta consulta.')}</p><p className="mt-2 text-sm text-slate-600">{t('saas.pilotReadOnly','Consulta de solo lectura; ninguna configuración de piloto se modifica aquí.')}</p>
           </CardContent>
         </Card>
       )}
 
+      {consoleSection === 'advertising' && <div className="space-y-4"><AdConfiguration organizations={organizations} userId={user?.id}/><AdPlacementPreview/></div>}
       {consoleSection === 'commercial' && (
         <div className="space-y-5">
-          <AdPlacementPreview/>
-          <AdConfiguration organizations={organizations} userId={user?.id}/>
-          <CommercialCatalogEditor key={user?.id} userId={user?.id}/>
           <div>
             <h2 className="text-2xl font-semibold tracking-tight text-slate-950">{t('saas.commercial','Comercial y planes')}</h2>
             <p className="text-sm text-slate-600 mt-1">{t('saas.commercialOfferDesc','Oferta comercial de TRP. La configuración contractual de cada organización se administra desde esta consola.')}</p>
@@ -944,6 +870,7 @@ function SaasContent() {
               <Button variant="outline" onClick={() => navigate(consoleSectionUrl('organizations'))}>Administrar paquetes</Button>
             </CardContent>
           </Card>
+          <CommercialCatalogEditor key={user?.id} userId={user?.id}/>
         </div>
       )}
 
@@ -1225,7 +1152,7 @@ function SaasContent() {
       </div>
       </div>
 
-      <TenantManageDialog organization={manageOrg} onClose={() => setManageOrg(null)} />
+      {manageOrg && <TenantManageDialog key={`${manageOrg.id}:${manageInitialTab}`} organization={manageOrg} initialTab={manageInitialTab} onClose={() => setManageOrg(null)} />}
     </>
   );
 }

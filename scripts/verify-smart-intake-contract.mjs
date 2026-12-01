@@ -211,11 +211,11 @@ const tests = [
         accounts: [],
       }));
       assert.equal(response.status, 403);
-      assert.equal(body.code, 'EFFECTIVE_ORGANIZATION_REQUIRED');
+      assert.equal(body.code, 'CALLER_MEMBERSHIP_INACTIVE');
     },
   },
   {
-    name: 'SUPER_ADMIN with impersonation reads only the selected organization',
+    name: 'unverified impersonation cannot read another organization',
     async run() {
       const legacy = {
         ...completedLegacy,
@@ -231,9 +231,9 @@ const tests = [
         workOrders: [{ id: 'ot-1', organization_id: 'org-b' }],
         preDiagnosticos: [legacy],
       }));
-      assert.equal(response.status, 200);
-      assert.equal(body.status, 'FOUND');
-      assert.equal(body.intake.organizationId, 'org-b');
+      assert.equal(response.status, 403);
+      assert.notEqual(body.status, 'FOUND');
+      assert.equal(body.intake, undefined);
     },
   },
   {

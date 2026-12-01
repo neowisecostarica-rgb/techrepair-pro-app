@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/use-toast';
 import { updateIdentityOrganization } from '@/api/identity';
+import { confirmedBusinessDetails } from './onboardingConfirmation';
 
 export default function StepBusinessDetails({ effectiveOrgId, onSkip, onContinue }) {
   const { toast } = useToast();
@@ -28,7 +29,9 @@ export default function StepBusinessDetails({ effectiveOrgId, onSkip, onContinue
       if (form.email.trim()) changes.email = form.email.trim();
 
       if (Object.keys(changes).length > 0) {
-        await updateIdentityOrganization(effectiveOrgId, changes);
+        if (!effectiveOrgId) throw new Error('Organización no verificada');
+        const result = await updateIdentityOrganization(effectiveOrgId, changes);
+        if (!confirmedBusinessDetails(result, effectiveOrgId, changes)) throw new Error('Guardado no confirmado. Verifica los datos antes de continuar.');
       }
       onContinue();
     } catch (err) {

@@ -16,6 +16,7 @@ import { useToast } from '@/components/ui/use-toast';
 import GuidedOnboardingWizard from '@/components/onboarding/GuidedOnboardingWizard';
 import { appParams } from '@/lib/app-params';
 import { matchesInitialTenant } from '@/components/onboarding/onboardingEntitlement';
+import { confirmedMembership, confirmedAcceptedInvitation, confirmedAcceptedContext } from '@/components/onboarding/onboardingConfirmation';
 import { progressKey, readProgress, saveProgress, optionalProgressStorage } from '@/components/onboarding/onboardingProgress';
 
 export default function Onboarding() {
@@ -38,6 +39,7 @@ export default function Onboarding() {
   const isLinkingRef = React.useRef(false);
   const isCreatingOrgRef = React.useRef(false);
   const pendingBootstrap = React.useRef(null);
+  const checkingRef = React.useRef(false);
 
   useEffect(() => {
     if (hasCheckedRef.current) return; // Ya ejecutado
@@ -46,10 +48,12 @@ export default function Onboarding() {
   }, []);
 
   const checkUserStatus = async () => {
+    if (checkingRef.current) return;
+    checkingRef.current = true;
     try {
       setMode('checking');
       const context = await getIdentityContext();
-      if (!context?.user?.id || !Array.isArray(context.memberships)) throw new Error('IDENTITY_CONTEXT_UNAVAILABLE');
+      if (context?.ok !== true || !context?.user?.id || !Array.isArray(context.memberships) || !Array.isArray(context.pendingInvitations)) throw new Error('IDENTITY_CONTEXT_UNAVAILABLE');
       setUser(context.user);
       const expected = pendingBootstrap.current;
       if (expected && !matchesInitialTenant(context, expected)) throw new Error('INITIAL_ENTITLEMENT_UNCONFIRMED');
@@ -60,6 +64,7 @@ export default function Onboarding() {
 
       const activeAccount = context.userAccount;
       if (activeAccount) {
+        if (!confirmedMembership(context, context.user.id)) throw new Error('MEMBERSHIP_UNCONFIRMED');
         const org = context.organizations?.find(o => o.id === activeAccount.organization_id);
         const key = progressKey(appParams.appId, context.user.id, activeAccount.organization_id);
         const resumeStep = expected ? 'welcome' : readProgress(optionalProgressStorage(), key);
@@ -98,6 +103,9 @@ export default function Onboarding() {
         isLinkingRef.current = true;
         try {
           const accepted = await acceptIdentityInvitation(invitation.id);
+          if (!confirmedAcceptedInvitation(accepted, invitation, context.user.id)) throw new Error('INVITATION_UNCONFIRMED');
+          const verified = await getIdentityContext();
+          if (!confirmedAcceptedContext(verified, invitation, context.user.id)) throw new Error('INVITATION_CONTEXT_UNCONFIRMED');
           const targetPage = ['ORG_ADMIN', 'BRANCH_ADMIN', 'TECHNICIAN'].includes(accepted.account?.role)
             ? 'MiDia'
             : accepted.account?.role === 'CUSTOMER_SERVICE'
@@ -124,6 +132,8 @@ export default function Onboarding() {
     } catch (err) {
       console.error('Error checking user status:', err);
       setMode('check_error');
+    } finally {
+      checkingRef.current = false;
     }
   };
 
@@ -131,6 +141,7 @@ export default function Onboarding() {
     e.preventDefault();
     
     // P0: GUARD INMUTABLE - Prevenir doble submit con ref (más fuerte que state)
+    if (checkingRef.current || mode !== 'new_company') return;
     if (isCreatingOrgRef.current) {
       console.warn('⛔ Guard activo: creación ya en progreso, bloqueando submit duplicado');
       return;

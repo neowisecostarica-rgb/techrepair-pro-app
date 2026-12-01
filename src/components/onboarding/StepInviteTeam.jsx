@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { base44 } from '@/api/base44Client';
+import { confirmedTeamInvitation } from './onboardingConfirmation';
 
 const ROLES = [
   { value: 'TECHNICIAN', label: 'Técnico' },
@@ -25,6 +26,7 @@ export default function StepInviteTeam({ effectiveOrgId, primaryBranchId, onSkip
   const [role, setRole] = useState('TECHNICIAN');
 
   const handleInvite = async () => {
+    if (inviteInFlight.current) return;
     if (!email.trim()) {
       onContinue();
       return;
@@ -40,8 +42,8 @@ export default function StepInviteTeam({ effectiveOrgId, primaryBranchId, onSkip
         organizationId: effectiveOrgId,
         data: { user_email: email.trim().toLowerCase(), role, branch_id: primaryBranchId },
       });
-      if (!response?.data?.success) {
-        throw new Error(response?.data?.error || 'No se pudo invitar');
+      if (!confirmedTeamInvitation(response?.data, { organizationId: effectiveOrgId, branchId: primaryBranchId, role, email })) {
+        throw new Error(response?.data?.error || 'Invitación no confirmada. Consulta Configuración antes de repetir.');
       }
       toast({ title: 'Invitación registrada', description: 'El estado de la invitación se puede consultar en Configuración.' });
       onContinue();
@@ -74,6 +76,7 @@ export default function StepInviteTeam({ effectiveOrgId, primaryBranchId, onSkip
               type="email"
               className="pl-9"
               placeholder="tecnico@minegocio.com"
+              disabled={inviting}
               value={email}
               onChange={e => setEmail(e.target.value)}
             />
@@ -82,7 +85,7 @@ export default function StepInviteTeam({ effectiveOrgId, primaryBranchId, onSkip
 
         <div className="space-y-2">
           <Label>{t('preGo.role','Rol')}</Label>
-          <Select value={role} onValueChange={setRole}>
+          <Select value={role} onValueChange={setRole} disabled={inviting}>
             <SelectTrigger>
               <SelectValue />
             </SelectTrigger>

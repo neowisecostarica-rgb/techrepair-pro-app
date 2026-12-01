@@ -2,6 +2,7 @@ import { TRP_PLANS, annualPrice } from '@/config/trpCommercialCatalog';
 import { commercialCopy } from '@/config/trpCommercialCopy';
 import AdConfiguration from '@/components/advertising/AdConfiguration';
 import CommercialCatalogEditor from '@/components/superadmin/CommercialCatalogEditor';
+import CommercialEntitlementsPanel from '@/components/superadmin/CommercialEntitlementsPanel';
 import AdPlacementPreview from '@/components/advertising/AdPlacementPreview';
 import { useI18n } from '@/i18n';
 import { MENU_ITEMS } from '@/config/menuConfig';
@@ -832,6 +833,7 @@ function SaasContent() {
               <Button variant="outline" onClick={() => navigate(consoleSectionUrl('organizations'))}>Administrar paquetes</Button>
             </CardContent>
           </Card>
+          <CommercialEntitlementsPanel organizations={organizations} entitlements={entitlementsByOrg} accounts={allUserAccounts} onManage={org=>{setManageInitialTab('detalles');setManageOrg(org)}}/>
           <CommercialCatalogEditor key={user?.id} userId={user?.id}/>
         </div>
       )}

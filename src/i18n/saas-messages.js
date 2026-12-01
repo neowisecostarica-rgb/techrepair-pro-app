@@ -2,6 +2,13 @@
 export const saasMessages = {
   es: {
     saas: {
+      effectiveContracts: "Licencias y capacidades efectivas",
+      contractSeparation: "Los cuatro planes ofertados no equivalen automáticamente a los paquetes actuales. No se migran licencias ni se aplican límites del catálogo desde esta vista.",
+      selectOrg: "Seleccionar organización",
+      contractUnverified: "No se recibió una licencia efectiva para esta organización.",
+      effectiveCapabilities: "Capacidades del contrato",
+      effectiveLimits: "Límites del contrato",
+      noEffectiveLimits: "No se recibieron límites explícitos; esto no demuestra que el uso sea ilimitado.",
       auditFrom: 'Desde',
       auditTo: 'Hasta',
       navCertification: "Certificación",
@@ -141,6 +148,13 @@ export const saasMessages = {
   },
   en: {
     saas: {
+      effectiveContracts: "Effective licenses and capabilities",
+      contractSeparation: "The four offers do not automatically correspond to current packages. This view does not migrate licenses or enforce catalog limits.",
+      selectOrg: "Select organization",
+      contractUnverified: "No effective license was returned for this organization.",
+      effectiveCapabilities: "Contract capabilities",
+      effectiveLimits: "Contract limits",
+      noEffectiveLimits: "No explicit limits were returned; this does not prove unlimited use.",
       auditFrom: 'From',
       auditTo: 'To',
       navCertification: "Certification",
@@ -280,6 +294,13 @@ export const saasMessages = {
   },
   pt: {
     saas: {
+      effectiveContracts: "Licenças e capacidades efetivas",
+      contractSeparation: "As quatro ofertas não correspondem automaticamente aos pacotes atuais. Esta tela não migra licenças nem aplica limites do catálogo.",
+      selectOrg: "Selecionar organização",
+      contractUnverified: "Nenhuma licença efetiva retornada.",
+      effectiveCapabilities: "Capacidades do contrato",
+      effectiveLimits: "Limites do contrato",
+      noEffectiveLimits: "Nenhum limite explícito retornado; isso não comprova uso ilimitado.",
       auditFrom: 'De',
       auditTo: 'Até',
       navCertification: "Certificação",
@@ -419,6 +440,13 @@ export const saasMessages = {
   },
   fr: {
     saas: {
+      effectiveContracts: "Licences et capacités effectives",
+      contractSeparation: "Les quatre offres ne correspondent pas automatiquement aux forfaits actuels. Cette vue ne migre pas les licences et n’applique pas les limites du catalogue.",
+      selectOrg: "Choisir une organisation",
+      contractUnverified: "Aucune licence effective reçue.",
+      effectiveCapabilities: "Capacités du contrat",
+      effectiveLimits: "Limites du contrat",
+      noEffectiveLimits: "Aucune limite explicite reçue ; cela ne prouve pas un usage illimité.",
       auditFrom: 'Du',
       auditTo: 'Au',
       navCertification: "Certification",
@@ -558,6 +586,13 @@ export const saasMessages = {
   },
   no: {
     saas: {
+      effectiveContracts: "Gjeldende lisenser og funksjoner",
+      contractSeparation: "De fire tilbudene tilsvarer ikke automatisk dagens pakker. Denne visningen migrerer ikke lisenser eller håndhever kataloggrenser.",
+      selectOrg: "Velg organisasjon",
+      contractUnverified: "Ingen gjeldende lisens mottatt.",
+      effectiveCapabilities: "Kontraktens funksjoner",
+      effectiveLimits: "Kontraktens grenser",
+      noEffectiveLimits: "Ingen eksplisitte grenser mottatt; dette beviser ikke ubegrenset bruk.",
       auditFrom: 'Fra',
       auditTo: 'Til',
       navCertification: "Sertifisering",

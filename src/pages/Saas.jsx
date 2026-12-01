@@ -110,7 +110,7 @@ export default function Saas() {
 }
 
 function SaasContent() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const location = useLocation();
   const consoleSection = getConsoleSection(location);
@@ -430,9 +430,10 @@ function SaasContent() {
 
   // Facturación package distribution. Legacy Organization.plan is compatibility only.
   const planDistribution = {
-    core: organizations.filter(o => (entitlementsByOrg[o.id]?.package_id || 'core') === 'core').length,
+    core: organizations.filter(o => entitlementsByOrg[o.id]?.package_id === 'core').length,
     advanced: organizations.filter(o => entitlementsByOrg[o.id]?.package_id === 'advanced').length,
     enterprise: organizations.filter(o => entitlementsByOrg[o.id]?.package_id === 'enterprise').length,
+    unknown: organizations.filter(o => !['core','advanced','enterprise'].includes(entitlementsByOrg[o.id]?.package_id)).length,
   };
 
   const totalActiveUsuarios = allUserAccounts.filter(u => {
@@ -512,7 +513,7 @@ function SaasContent() {
             {[['active',t('saas.activePlural','Activas')],['suspended',t('saas.suspendedPlural','Suspendidas')],['other',t('saas.otherStatuses','Otros estados')]].map(([state,label])=>{const count=organizations.filter(o=>state==='other'?!['active','suspended'].includes(o.status):o.status===state).length;return <div key={state}><div className="flex justify-between text-sm mb-1"><span>{label}</span><span className="font-semibold tabular-nums">{count}</span></div><div className="h-2 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full bg-teal-600" style={{width:`${organizations.length?100*count/organizations.length:0}%`}} /></div></div>})}
           </CardContent></Card>
           <Card><CardHeader className="pb-3"><CardTitle className="text-base">{t('saas.currentPackages','Paquetes vigentes')}</CardTitle></CardHeader><CardContent className="space-y-3">
-            {Object.entries(planDistribution).map(([key,count])=><div key={key} className="flex items-center justify-between border-b border-slate-100 pb-2"><span className="text-sm">{key==='core'?'Core':key==='advanced'?'Business':'Enterprise'}</span><span className="font-semibold tabular-nums">{count}</span></div>)}
+            {Object.entries(planDistribution).map(([key,count])=><div key={key} className="flex items-center justify-between border-b border-slate-100 pb-2"><span className="text-sm">{key==='core'?'Core':key==='advanced'?'Business':key==='enterprise'?'Enterprise':'—'}</span><span className="font-semibold tabular-nums">{count}</span></div>)}
             <Button variant="outline" size="sm" onClick={()=>navigate(consoleSectionUrl('commercial'))}>{t('saas.navCommercial','Comercial y planes')}</Button>
           </CardContent></Card>
         </div>
@@ -845,7 +846,7 @@ function SaasContent() {
             <h2 className="text-2xl font-semibold tracking-tight text-slate-950">{t('saas.commercial','Comercial y planes')}</h2>
             <p className="text-sm text-slate-600 mt-1">{t('saas.commercialOfferDesc','Oferta comercial de TRP. La configuración contractual de cada organización se administra desde esta consola.')}</p>
           </div>
-          <p className="text-sm text-slate-600">{commercialCopy.es.note} Catálogo de referencia, separado de las licencias vigentes.</p>
+          <p className="text-sm text-slate-600">{(commercialCopy[locale] || commercialCopy.es).note} Catálogo de referencia, separado de las licencias vigentes.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {TRP_PLANS.map((plan,i) => (
               <Card key={plan.id} className="border border-slate-200 shadow-sm bg-white">
@@ -854,9 +855,9 @@ function SaasContent() {
                   <div className="text-2xl font-semibold text-slate-950">{plan.startingAt ? 'Desde ' : ''}₡{plan.crc.toLocaleString('es-CR')} /mes</div>
                   <p className="text-sm text-slate-600">US${plan.usd} /mes · ₡{annualPrice(plan,'crc').toLocaleString('es-CR')} /año</p>
                   <p className="mt-3 text-sm font-medium">{plan.users} usuarios · {plan.branches} sucursales</p>
-                  <p className="text-xs text-slate-600">{plan.newOrdersMonthly === null ? commercialCopy.es.unlimited : plan.newOrdersMonthly+' '+commercialCopy.es.orders}</p>
-                  <p className="mt-2 text-xs text-slate-600">{plan.adsEligible ? commercialCopy.es.ads : commercialCopy.es.noads}</p>
-                  <p className="mt-3 text-sm">{commercialCopy.es.descs[i]}</p>
+                  <p className="text-xs text-slate-600">{plan.newOrdersMonthly === null ? (commercialCopy[locale] || commercialCopy.es).unlimited : plan.newOrdersMonthly+' '+(commercialCopy[locale] || commercialCopy.es).orders}</p>
+                  <p className="mt-2 text-xs text-slate-600">{plan.adsEligible ? (commercialCopy[locale] || commercialCopy.es).ads : (commercialCopy[locale] || commercialCopy.es).noads}</p>
+                  <p className="mt-3 text-sm">{(commercialCopy[locale] || commercialCopy.es).descs[i]}</p>
                 </CardContent>
               </Card>
             ))}

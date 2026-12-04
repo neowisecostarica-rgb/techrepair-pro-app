@@ -21,3 +21,24 @@ export function deliveryNotice(result) {
   const warranty = result.warranty_outcome === 'ISSUED' && result.warranty?.id ? 'Garantía registrada.' : result.warranty_outcome === 'NOT_APPLICABLE' ? 'Garantía no aplicable.' : 'Garantía pendiente de verificación.';
   return warranty + (result.non_critical_side_effects?.event_status === 'PENDING_RETRY' ? ' Seguimiento pendiente de conciliación. No repitás la entrega.' : '');
 }
+
+
+// Preview must reflect the active terms of this exact organization. A stale,
+// failed or saturated read is not evidence of valid current terms.
+export function currentReceptionTerms(rows, organizationId, confirmed) {
+  if (confirmed !== true || !organizationId || !Array.isArray(rows) || rows.length >= 50) return null;
+  if (rows.some(r => !r?.id || r.organization_id !== organizationId || r.activo !== true)) return null;
+  if (new Set(rows.map(r => r.id)).size !== rows.length) return null;
+  const latest = rows[0];
+  return latest && typeof latest.texto === 'string' && latest.texto.trim() ? latest : null;
+}
+
+// This is only a volatile UI guard, not backend idempotency. A retry must
+// preserve the full effective request; never store device PINs in storage.
+export function sameReceptionRequest(previous, next) {
+  if (!previous || !next) return false;
+  return JSON.stringify(previous) === JSON.stringify(next);
+}
+export function canOpenReception(role) {
+  return ['ORG_ADMIN','BRANCH_ADMIN','SALES','CUSTOMER_SERVICE'].includes(role);
+}

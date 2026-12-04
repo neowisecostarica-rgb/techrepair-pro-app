@@ -31,6 +31,7 @@ import QuickCreateClienteModal from '@/components/ot/QuickCreateClienteModal';
 import MotivoIngresoInput from '@/components/ot/MotivoIngresoInput';
 import BadgeEstadoPago from '@/components/ot/BadgeEstadoPago';
 import { crearOrdenTrabajo } from '@/components/ot/crearOrdenTrabajo';
+import { currentReceptionTerms, sameReceptionRequest, canOpenReception } from '@/components/ot/receptionDeliveryInteraction';
 import KanbanBoard from '@/components/kanban/KanbanBoard';
 
 import { WORK_ORDER_STATUSES } from '@/config/workOrderStatus';
@@ -61,7 +62,7 @@ function OrdenesTrabajoContent() {
   const [selectedClienteId, setSelectedClienteId] = useState('');
   const [selectedEquipoId, setSelectedEquipoId] = useState('');
   const [selectedPrioridad, setSelectedPrioridad] = useState('normal');
-  const [terminosActivos, setTerminosActivos] = useState(null);
+  const [showTerms, setShowTerms] = useState(false);
   const [receptionError, setReceptionError] = useState(null);
   const [newEquipoData, setNewEquipoData] = useState({
     tipo: '',
@@ -78,6 +79,7 @@ function OrdenesTrabajoContent() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const receptionCorrelationRef = useRef(null);
+  const receptionRequestRef = useRef(null);
   const receptionSubmitInFlightRef = useRef(false);
   
   // P0.1: Cache de estados de pago
@@ -175,7 +177,7 @@ function OrdenesTrabajoContent() {
     retry: false,
   });
 
-  const { data: terminos = [] } = useQuery({
+  const { data: terminos = [], isSuccess: termsConfirmed, isFetching: termsFetching, isError: termsError } = useQuery({
     queryKey: ['terminos', effectiveOrgId],
     queryFn: () => base44.entities.TerminosYCondiciones.filter({
       organization_id: effectiveOrgId,
@@ -185,24 +187,20 @@ function OrdenesTrabajoContent() {
     retry: false,
   });
 
-  useEffect(() => {
-    if (terminos.length > 0) {
-      setTerminosActivos(terminos[0]);
-    }
-  }, [terminos]);
+  const terminosActivos = currentReceptionTerms(terminos, effectiveOrgId, termsConfirmed && !termsFetching && !termsError);
 
   // Activation path: el onboarding termina en una acción real, no en otra pantalla de configuración.
   // Abrimos la recepción automáticamente una sola vez cuando viene del flujo first_work_order.
   const activationOpenedRef = React.useRef(false);
   useEffect(() => {
-    if (activationOpenedRef.current) return;
+    if (activationOpenedRef.current || !canOpenReception(effectiveRole)) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('activation') !== 'first_work_order') return;
     activationOpenedRef.current = true;
     resetForm();
     setEditingOT(null);
     setShowModal(true);
-  }, []);
+  }, [effectiveRole]);
 
   const [guardandoOT, setGuardandoOT] = useState(false);
 
@@ -226,13 +224,7 @@ function OrdenesTrabajoContent() {
       // expediente recién creado para que vea inmediatamente el valor de TRP.
       const params = new URLSearchParams(window.location.search);
       const isFirstWorkOrderActivation = params.get('activation') === 'first_work_order';
-      if (isFirstWorkOrderActivation && result?.work_order_id) {
-        navigate(`/expediente/${result.work_order_id}`, { replace: true });
-      } else if (isFirstWorkOrderActivation && result?.id) {
-        navigate(`/expediente/${result.id}`, { replace: true });
-      } else if (result?.navigate_to) {
-        navigate(result.navigate_to);
-      }
+      navigate(`/expediente/${encodeURIComponent(result.work_order.id)}`, { replace: isFirstWorkOrderActivation });
     },
     onError: (/** @type {any} */ error) => {
       setGuardandoOT(false);
@@ -258,6 +250,8 @@ function OrdenesTrabajoContent() {
     setReceptionError(null);
     setShowPinField(false);
     receptionCorrelationRef.current = null;
+    receptionRequestRef.current = null;
+    setShowTerms(false);
     receptionSubmitInFlightRef.current = false;
     setNewEquipoData({
       tipo: '',
@@ -307,6 +301,7 @@ function OrdenesTrabajoContent() {
     e.preventDefault();
     
     // Validar términos configurados
+    if (!editingOT && !canOpenReception(effectiveRole)) return;
     if (!editingOT && !terminosActivos) {
       toast({ variant: 'destructive', title: t('workOrders.noTermsConfigured','No se pueden crear órdenes sin términos configurados') });
       return;
@@ -361,6 +356,13 @@ function OrdenesTrabajoContent() {
       data.motivo_ingreso = motivoIngreso.trim();
       updateMutation.mutate({ id: editingOT.id, data });
     } else {
+      if (receptionRequestRef.current && !sameReceptionRequest(receptionRequestRef.current, data)) {
+        receptionSubmitInFlightRef.current = false;
+        setGuardandoOT(false);
+        setReceptionError({message:'La solicitud anterior no está confirmada. Restablecé los datos originales y reintentá con la misma referencia, o verificá el expediente antes de iniciar otra recepción.',code:'RECEPTION_REQUEST_CHANGED',correlationId});
+        return;
+      }
+      receptionRequestRef.current = data;
       setGuardandoOT(true);
       createMutation.mutate(data);
     }
@@ -586,7 +588,7 @@ function OrdenesTrabajoContent() {
               <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center mx-auto mb-4"><FileText className="w-6 h-6 text-slate-400" /></div>
               <p className="font-semibold text-slate-800">{t('workOrders.empty','No hay órdenes para esta vista')}</p>
               <p className="text-sm text-slate-500 mt-1">{t('workOrders.emptyHelp','Ajusta los filtros o registra una nueva recepción.')}</p>
-              <Button size="sm" className="mt-5" onClick={() => { setEditingOT(null); resetForm(); setShowModal(true); }}>{t('workOrders.new','Nueva OT')}</Button>
+              {canOpenReception(effectiveRole) && <Button size="sm" className="mt-5" onClick={() => { setEditingOT(null); resetForm(); setShowModal(true); }}>{t('workOrders.new','Nueva OT')}</Button>}
             </CardContent>
           </Card>
         )}
@@ -690,6 +692,7 @@ function OrdenesTrabajoContent() {
         open={showModal}
         onOpenChange={(open) => {
           if (!open && (guardandoOT || createMutation.isPending)) return;
+          if (!open && receptionRequestRef.current && !window.confirm('La recepción no está confirmada. Conservá su referencia y verificá el expediente antes de iniciar otra. ¿Cerrar de todos modos?')) return;
           setShowModal(open);
           if (!open) resetForm();
         }}
@@ -1029,18 +1032,12 @@ function OrdenesTrabajoContent() {
                     {t('workOrders.termsAvailable','Los Términos y Condiciones de la empresa están disponibles para consulta del cliente.')}
                   </p>
                   {terminosActivos ? (
-                    <a 
-                      href="#" 
-                      onClick={(e) => {
-                        e.preventDefault();
-                        window.open('about:blank').document.write(
-                          `<html><head><title>Términos y Condiciones</title></head><body style="font-family: sans-serif; padding: 20px;"><h1>Términos y Condiciones</h1><p style="white-space: pre-wrap;">${terminosActivos.texto}</p></body></html>`
-                        );
-                      }}
-                      className="text-sm text-blue-600 hover:text-blue-800 underline"
-                    >
-                      {t('workOrders.viewTerms','📄 Ver Términos y Condiciones')}
-                    </a>
+                    <div>
+                      <Button type="button" variant="link" className="h-auto px-0 text-blue-700" aria-expanded={showTerms} onClick={() => setShowTerms(v => !v)}>
+                        {t('workOrders.viewTerms','Ver Términos y Condiciones')}
+                      </Button>
+                      {showTerms && <div className="mt-3 max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border bg-white p-4 text-sm text-slate-700">{terminosActivos.texto}</div>}
+                    </div>
                   ) : (
                     <Alert className="mt-3">
                       <AlertCircle className="w-4 h-4" />
@@ -1075,6 +1072,7 @@ function OrdenesTrabajoContent() {
 
             <div className="flex gap-3 justify-end pt-4">
               <Button type="button" variant="outline" disabled={guardandoOT || createMutation.isPending} onClick={() => {
+                if (receptionRequestRef.current && !window.confirm('La recepción no está confirmada. Conservá su referencia y verificá el expediente antes de iniciar otra. ¿Cerrar de todos modos?')) return;
                 setShowModal(false);
                 resetForm();
               }}>

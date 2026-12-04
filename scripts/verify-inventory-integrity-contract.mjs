@@ -395,15 +395,21 @@ test('create, adjust and sale all delegate physical mutations to one service', a
 });
 
 test('approved quote identity, reservation, explicit consume and no-double-decrement are wired', async () => {
-  const [gateway, transition, activity, sale, quoteSchema] = await Promise.all([
+  const [gateway, transition, activity, sale, quoteSchema, quoteDraft] = await Promise.all([
     source('base44/functions/operationalGateway/entry.ts'),
     source('scripts/base44-function-sources/transitionWorkOrderStatus/entry.ts'),
     source('scripts/base44-function-sources/initTechnicalActivity/entry.ts'),
     source('scripts/base44-function-sources/createSale/entry.ts'),
     source('base44/entities/Cotizacion.jsonc'),
+    source('base44/functions/operationalGateway/quoteDraftCommand.ts'),
   ]);
   assert.match(quoteSchema, /"referencia_id"/);
-  assert.match(gateway, /normalizeQuoteItems/);
+  assert.match(gateway, /await handleQuoteDraft\(base44,user,authorization,body\)/);
+  assert.match(quoteDraft, /QUOTE_LINE_REFERENCE_REQUIRED/);
+  assert.match(quoteDraft, /Number.isSafeInteger\(i.cantidad\)/);
+  assert.match(quoteDraft, /id:item.referencia_id,organization_id:org/);
+  assert.match(quoteDraft, /branch_id:branch,estado:'activo'/);
+  assert.match(quoteDraft, /QUOTE_CATALOG_PRICE_OR_SCOPE_CHANGED/);
   assert.match(transition, /movementType: 'RESERVE'/);
   assert.match(transition, /ot-cancel-release:/);
   assert.match(activity, /confirmar_consumo_repuesto/);

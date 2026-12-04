@@ -32,6 +32,10 @@ const gatewaySource = await readFile(
   new URL('../base44/functions/operationalGateway/entry.ts', import.meta.url),
   'utf8',
 );
+const quoteDraftSource = await readFile(
+  new URL('../base44/functions/operationalGateway/quoteDraftCommand.ts', import.meta.url),
+  'utf8',
+);
 const saleSource = await readFile(
   new URL('../scripts/base44-function-sources/createSale/entry.ts', import.meta.url),
   'utf8',
@@ -397,13 +401,17 @@ test('a conflicting public decision cannot overwrite an approved quote', async (
 });
 
 test('source contract closes generic final-state, conversion and client token writes', () => {
-  assert.match(gatewaySource, /Una cotizacion nueva siempre inicia en borrador/);
-  assert.match(gatewaySource, /normalizeQuoteItems/);
-  assert.match(gatewaySource, /calculateCommercialTotals\(canonicalItems\)/);
-  assert.match(gatewaySource, /\['aprobada', 'rechazada', 'vencida'\]\.includes\(data\.estado\)/);
-  assert.match(gatewaySource, /conversion de cotizacion solo puede materializarse mediante createSale/);
-  assert.doesNotMatch(gatewaySource, /cot_\$\{crypto\.randomUUID\(\)\}/);
-  assert.doesNotMatch(gatewaySource, /data\.public_access_token\s*=/);
+  assert.match(gatewaySource, /body.entity === 'Cotizacion' && operation !== 'read'/);
+  assert.match(gatewaySource, /await handleQuoteDraft\(base44,user,authorization,body\)/);
+  assert.match(quoteDraftSource, /Object.keys\(raw\).some\(k=>!fields.includes\(k\)\)/);
+  assert.match(quoteDraftSource, /normalizeDraftInput\(body.data\)/);
+  assert.match(quoteDraftSource, /calculateCommercialTotals\(await canonicalLines\(svc,org,branch,input.items\)\)/);
+  assert.match(quoteDraftSource, /QUOTE_CATALOG_PRICE_OR_SCOPE_CHANGED/);
+  assert.match(quoteDraftSource, /estado:'borrador',estado_conversion:'SIN_CONVERTIR'/);
+  assert.match(quoteDraftSource, /current.estado!=='borrador'\|\|current.venta_id\|\|current.convertida_at/);
+  assert.match(quoteDraftSource, /QUOTE_NOT_EDITABLE/);
+  assert.doesNotMatch(quoteDraftSource, /public_access_token/);
+  assert.doesNotMatch(quoteDraftSource, /cot_\$\{crypto\.randomUUID\(\)\}/);
   assert.match(saleSource, /quote\.decision_status !== 'COMMITTED'/);
   assert.match(saleSource, /calculateCommercialTotals\(sourceItems\)/);
   assert.match(transitionSource, /handlePublicCustomerDecisionV2/);

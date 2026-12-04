@@ -552,11 +552,12 @@ function LayoutContent({ children, currentPageName }) {
       <main data-trp-scroll-root className={`transition-all duration-300 ${sidebarOpen ? 'md:ml-64' : 'md:ml-20'}`}>
         <div className="px-5 py-6 md:px-8 md:py-8 xl:px-10">
           <WorkspaceHeader currentPageName={currentPageName} t={t} entitlement={entitlement} onOpenMenu={() => setMobileMenuOpen(true)} />
-          <WorkspaceAdSlot policy={null} organizationId={effectiveOrgId} page={currentPageName} placement="workspace_top" />
-          <div className="flex min-w-0 flex-col gap-5 xl:flex-row">
-            <div className="min-w-0 flex-1">{children}</div>
-            <WorkspaceAdSlot policy={null} organizationId={effectiveOrgId} page={currentPageName} placement="workspace_side" />
-          </div>
+          <div className="min-w-0">{children}</div>
+          {/* Ads REV02: only the non-transactional Dashboard is a first-phase host.
+              Keep both inventory definitions/admin previews; no trusted policy yet. */}
+          {currentPageName === 'Dashboard' && (
+            <WorkspaceAdSlot policy={null} organizationId={effectiveOrgId} page={currentPageName} placement="workspace_top" />
+          )}
         </div>
       </main>
     </div>

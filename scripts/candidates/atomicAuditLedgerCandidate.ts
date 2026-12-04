@@ -109,6 +109,7 @@ const validateOperationRow=(row:Record<string,unknown>,fingerprint:string)=>{
 };
 export async function reserveOperation(db:LedgerQuery,input:OperationIdentity){
  if(!db?.query)throw Error('OPERATION_LEDGER_NOT_CONFIGURED');
+ if(input?.operationId?.startsWith('free-ot:'))throw Error('QUOTA_RESERVATION_REQUIRED');
  const params=operationParams(input),token=crypto.randomUUID();
  // Any ambiguous insert error is propagated; do not acquire authority by retry.
  const inserted=await db.query(RESERVE,[...params,token]);
@@ -133,4 +134,27 @@ export async function finishOperation(db:LedgerQuery,input:OperationIdentity,own
  const row=result.rows[0];validateOperationRow(row,input.fingerprint);
  if(row.owner_token!==ownerToken||row.state!==state||row.receipt_id!==receipt)throw Error('OPERATION_FINISH_UNCONFIRMED');
  return {state,receiptId:receipt};
+}
+
+
+// Free quota reservation uses the existing operation ledger transaction.
+// Only trusted, authorized callers may invoke it. Not connected to runtime.
+const RESERVE_FREE_ORDER = 'SELECT decision, owner_token, receipt_id, quota_month::text FROM trp_reserve_free_order($1,$2,$3,$4)';
+export const freeOrderQuotaSql = {reserve:RESERVE_FREE_ORDER};
+export async function reserveFreeOrder(db:LedgerQuery,input:OperationIdentity){
+ if(!db?.query)throw Error('QUOTA_LEDGER_NOT_CONFIGURED');
+ const params=operationParams(input);
+ if(!/^free-ot:[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(input.operationId))throw Error('QUOTA_OPERATION_INVALID');
+ const token=crypto.randomUUID();
+ const result=await db.query(RESERVE_FREE_ORDER,[...params,token]);
+ if(result.rows.length!==1)throw Error('QUOTA_RESERVATION_UNCONFIRMED');
+ const row=result.rows[0];
+ if(typeof row.quota_month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])-01$/.test(row.quota_month))throw Error('QUOTA_RESERVATION_UNCONFIRMED');
+ const quotaMonth=row.quota_month;
+ if(row.decision==='EXECUTE'&&row.owner_token===token&&row.receipt_id===null)return {decision:'EXECUTE' as const,ownerToken:token,quotaMonth};
+ if(row.owner_token!==null)throw Error('QUOTA_RESERVATION_UNCONFIRMED');
+ if(row.decision==='REPLAY'&&typeof row.receipt_id==='string'&&row.receipt_id.trim())return {decision:'REPLAY' as const,receiptId:row.receipt_id,quotaMonth};
+ if(row.receipt_id===null&&row.decision==='RECONCILE')return {decision:'RECONCILE' as const,quotaMonth};
+ if(row.receipt_id===null&&row.decision==='QUOTA_EXCEEDED')return {decision:'QUOTA_EXCEEDED' as const,quotaMonth};
+ throw Error('QUOTA_RESERVATION_UNCONFIRMED');
 }

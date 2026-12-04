@@ -17,6 +17,7 @@ import ConfiguracionPanel from '../components/admin/ConfiguracionPanel';
 import ConfiguracionNegocio from '../components/settings/ConfiguracionNegocio';
 import { useAuthContext } from '../components/contexts/AuthContext';
 import { useToast } from '@/components/ui/use-toast';
+import { confirmedBranchChange } from '../components/onboarding/onboardingConfirmation';
 
 function branchLifecycleError(error, fallback) {
   const payload = error?.data || error?.response?.data || error || {};
@@ -64,16 +65,17 @@ function SettingsContent() {
       try {
         const response = await base44.functions.invoke('manageBranchLifecycle', /** @type {any} */ (data));
         const result = response?.data ?? response;
-        if (!result?.success) throw branchLifecycleError(result, t('settings.errorCreateBranch','No se pudo crear la sucursal'));
+        if (!confirmedBranchChange(result,{...data,organizationId:effectiveOrgId})) throw branchLifecycleError(result, t('settings.errorCreateBranch','No se pudo crear la sucursal'));
         return result;
       } catch (error) {
         throw branchLifecycleError(error, t('settings.errorCreateBranch','No se pudo crear la sucursal'));
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['branches'] });
+      queryClient.invalidateQueries({ queryKey: ['branches', effectiveOrgId] });
       setShowBranchModal(false);
     },
+    onError: error => toast({ variant: 'destructive', title: 'Creación no confirmada', description: error.message }),
   });
 
   const lifecycleMutation = useMutation({
@@ -81,20 +83,21 @@ function SettingsContent() {
       try {
         const response = await base44.functions.invoke('manageBranchLifecycle', /** @type {any} */ (data));
         const result = response?.data ?? response;
-        if (!result?.success) throw branchLifecycleError(result, t('settings.errorChangeBranch','No se pudo cambiar la sucursal'));
+        if (!confirmedBranchChange(result,{...data,organizationId:effectiveOrgId})) throw branchLifecycleError(result, t('settings.errorChangeBranch','No se pudo cambiar la sucursal'));
         return result;
       } catch (error) {
         throw branchLifecycleError(error, t('settings.errorChangeBranch','No se pudo cambiar la sucursal'));
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['branches'] });
+      queryClient.invalidateQueries({ queryKey: ['branches', effectiveOrgId] });
     },
     onError: error => toast({ variant: 'destructive', title: 'No se pudo guardar la configuración', description: error.message }),
   });
 
   const handleCreateBranch = (e) => {
     e.preventDefault();
+    if (createBranchMutation.isPending || lifecycleMutation.isPending || !effectiveOrgId) return;
     const formData = new FormData(e.target);
     createBranchMutation.mutate({
       action: 'CREATE',
@@ -345,7 +348,7 @@ function SettingsContent() {
               <Button type="button" variant="outline" onClick={() => setShowBranchModal(false)}>
                 Cancelar
               </Button>
-              <Button type="submit">{t('finalI18n.createBranch','Crear Sucursal')}</Button>
+              <Button type="submit" disabled={createBranchMutation.isPending || lifecycleMutation.isPending}>{t('finalI18n.createBranch','Crear Sucursal')}</Button>
             </div>
           </form>
         </DialogContent>

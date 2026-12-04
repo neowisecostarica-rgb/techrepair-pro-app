@@ -23,5 +23,31 @@ export function confirmedBusinessDetails(result,orgId,changes){
 }
 export function confirmedTeamInvitation(result,expected){
  const a=result?.account;
- return result?.success===true&&['created','reinvited'].includes(result.action)&&nonempty(a?.id)&&a.organization_id===expected?.organizationId&&nonempty(expected?.organizationId)&&a.branch_id===expected.branchId&&nonempty(expected.branchId)&&a.role===expected.role&&ROLES.includes(a.role)&&a.status==='invited'&&a.active===false&&nonempty(expected.email)&&typeof a.user_email==='string'&&a.user_email.trim().toLowerCase()===expected.email.trim().toLowerCase();
+ return result?.success===true&&['created','reinvited'].includes(result.action)&&nonempty(a?.id)&&a.organization_id===expected?.organizationId&&nonempty(expected?.organizationId)&&(a.branch_id??null)===(expected.branchId??null)&&(nonempty(expected.branchId)||(expected.allowOrgWide===true&&expected.role==='ORG_ADMIN'&&expected.branchId==null))&&a.role===expected.role&&ROLES.includes(a.role)&&a.status==='invited'&&a.active===false&&nonempty(expected.email)&&typeof a.user_email==='string'&&a.user_email.trim().toLowerCase()===expected.email.trim().toLowerCase();
+}
+
+
+// Settings uses the same server-confirmation contract as onboarding.
+// These predicates do not grant authorization or certify quota enforcement.
+export function confirmedAccountUpdate(result,expected){
+ const a=result?.account;
+ return result?.success===true&&nonempty(expected?.organizationId)&&nonempty(expected?.id)&&
+ a?.id===expected.id&&a.organization_id===expected.organizationId&&
+ ROLES.includes(expected.role)&&a.role===expected.role&&
+ (a.branch_id??null)===(expected.branchId??null)&&
+ ['active','invited','suspended'].includes(expected.status)&&a.status===expected.status&&
+ a.active===(expected.status==='active');
+}
+export function confirmedBranchChange(result,expected){
+ const b=result?.branch;
+ if(result?.success!==true||!nonempty(expected?.organizationId)||!nonempty(b?.id)||
+ b.organization_id!==expected.organizationId||result.action!==expected.action)return false;
+ if(expected.action==='CREATE'){
+  const clean=(v,n)=>String(v??'').normalize('NFKC').replace(/\s+/g,' ').trim().slice(0,n);
+  return nonempty(clean(expected.name,160))&&b.active===true&&
+    b.name===clean(expected.name,160)&&(b.address??null)===(clean(expected.address,500)||null)&&
+    (b.phone??null)===(clean(expected.phone,80)||null);
+ }
+ return nonempty(expected.branch_id)&&b.id===expected.branch_id&&
+ (expected.action==='REACTIVATE'?b.active===true:expected.action==='DEACTIVATE'&&b.active===false);
 }

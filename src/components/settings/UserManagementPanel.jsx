@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
 import { listIdentityAccounts } from '@/api/identity';
+import { confirmedTeamInvitation, confirmedAccountUpdate } from '../onboarding/onboardingConfirmation';
 import { useAuthContext } from '../contexts/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -54,17 +55,17 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
         organizationId,
         data,
       });
-      if (!response?.data?.success) throw new Error(response?.data?.error || 'No se pudo invitar al usuario');
+      if (!confirmedTeamInvitation(response?.data, {organizationId, branchId:data.branch_id, role:data.role, email:data.user_email, allowOrgWide:true})) throw new Error(response?.data?.error || 'Invitación no confirmada. Actualiza la lista antes de repetir.');
       return { ...response.data, email: data.user_email };
     },
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ['userAccounts'] });
+      queryClient.invalidateQueries({ queryKey: ['userAccounts', organizationId] });
       setShowInviteModal(false);
       setInviting(false);
       
       // FEEDBACK DIFERENCIADO
       if (result.action === 'created') {
-        toast({ title: 'Invitación enviada', description: `${result.email} podrá acceder al iniciar sesión.` });
+        toast({ title: 'Invitación registrada', description: `La cuenta de ${result.email} está pendiente. La entrega del correo no está confirmada.` });
       } else {
         toast({ title: 'Invitación actualizada', description: `Se actualizaron el rol y la sucursal de ${result.email}.` });
       }
@@ -83,11 +84,11 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
         targetAccountId: id,
         data: { role: data.role, branch_id: data.branch_id, status: data.status },
       });
-      if (!response?.data?.success) throw new Error(response?.data?.error || 'No se pudo actualizar el usuario');
+      if (!confirmedAccountUpdate(response?.data,{organizationId,id,role:data.role,branchId:data.branch_id,status:data.status})) throw new Error(response?.data?.error || 'Actualización no confirmada. Actualiza la lista antes de repetir.');
       return response.data.account;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['userAccounts'] });
+      queryClient.invalidateQueries({ queryKey: ['userAccounts', organizationId] });
       setShowEditModal(false);
       setEditingUser(null);
     },
@@ -98,6 +99,7 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
 
   const handleInviteUser = (e) => {
     e.preventDefault();
+    if (inviting || inviteUserMutation.isPending || !organizationId) return;
     setInviting(true);
     const formData = new FormData(e.target);
     inviteUserMutation.mutate({
@@ -110,12 +112,13 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
   const handleUpdateUser = (e) => {
     e.preventDefault();
     const formData = new FormData(e.target);
-    const newStatus = formData.get('status');
+    if (!editingUser || updateUserMutation.isPending) return;
+    const newStatus = formData.get('status') || editingUser.status;
     updateUserMutation.mutate({
       id: editingUser.id,
       data: {
-        role: formData.get('role'),
-        branch_id: formData.get('branch_id') || null,
+        role: formData.get('role') || editingUser.role,
+        branch_id: formData.get('branch_id') === '__none__' ? null : (formData.get('branch_id') || editingUser.branch_id || null),
         status: newStatus,
         active: newStatus !== 'suspended',
       },
@@ -327,7 +330,7 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
                   <SelectValue placeholder="Sin sucursal" />
                 </SelectTrigger>
                 <SelectContent>
-                  {branches.map(b => (
+                  {branches.filter(b => b.organization_id === organizationId && b.active === true).map(b => (
                     <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
                   ))}
                 </SelectContent>
@@ -392,12 +395,12 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
               </div>
               <div className="space-y-2">
                 <Label htmlFor="branch_id">{t('userAdmin.branch','Sucursal')}</Label>
-                <Select name="branch_id" defaultValue={editingUser.branch_id || ''}>
+                <Select name="branch_id" defaultValue={editingUser.branch_id || '__none__'}>
                   <SelectTrigger>
                     <SelectValue placeholder="Sin sucursal" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={null}>{t('userAdmin.noBranch','Sin sucursal')}</SelectItem>
+                    <SelectItem value="__none__">{t('userAdmin.noBranch','Sin sucursal')}</SelectItem>
                     {branches.map(b => (
                       <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
                     ))}
@@ -428,7 +431,7 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
                 </Button>
                 <Button 
                   type="submit"
-                  disabled={isLastActiveOrgAdmin(editingUser)}
+                  disabled={isLastActiveOrgAdmin(editingUser) || updateUserMutation.isPending}
                 >
                   Guardar Cambios
                 </Button>

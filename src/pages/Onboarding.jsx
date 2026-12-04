@@ -1,4 +1,4 @@
-import {TRP_PLANS,TRP_CATALOG_VERSION} from '@/config/trpCommercialCatalog';
+import {TRP_PLANS} from '@/config/trpCommercialCatalog';
 import React, { useEffect, useState } from 'react';
 import { base44 } from '@/api/base44Client';
 import { createPageUrl } from '../utils';
@@ -16,7 +16,7 @@ import {
 import { useToast } from '@/components/ui/use-toast';
 import GuidedOnboardingWizard from '@/components/onboarding/GuidedOnboardingWizard';
 import { appParams } from '@/lib/app-params';
-import { matchesInitialTenant } from '@/components/onboarding/onboardingEntitlement';
+import { matchesInitialTenant, confirmedFreeBootstrapOffer } from '@/components/onboarding/onboardingEntitlement';
 import { confirmedMembership, confirmedAcceptedInvitation, confirmedAcceptedContext } from '@/components/onboarding/onboardingConfirmation';
 import { progressKey, readProgress, saveProgress, optionalProgressStorage } from '@/components/onboarding/onboardingProgress';
 
@@ -72,8 +72,8 @@ export default function Onboarding() {
         const resumeStep = expected ? 'welcome' : readProgress(optionalProgressStorage(), key);
         if (resumeStep && activeAccount.role === 'ORG_ADMIN' && activeAccount.status === 'active' && org?.status === 'active' && org?.provisioning_status === 'READY') {
           const branches = await base44.entities.Branch.filter({ organization_id: org.id, active: true }, '-created_date', 100);
-          const primary = branches.filter(b => b.organization_id === org.id && b.active === true && b.is_primary === true);
-          if (primary.length !== 1 || (expected && primary[0].id !== expected.branchId)) throw new Error('PRIMARY_BRANCH_UNCONFIRMED');
+          const primary = (Array.isArray(branches) ? branches : []).filter(b => b?.organization_id === org.id && b.active === true && b.is_primary === true);
+          if (!Array.isArray(branches) || branches.length >= 100 || primary.length !== 1 || (expected && primary[0].id !== expected.branchId)) throw new Error('PRIMARY_BRANCH_UNCONFIRMED');
           pendingBootstrap.current = null;
           setCreatedOrg(org);
           setInitialEntitlement(context.entitlement||null);
@@ -176,10 +176,10 @@ export default function Onboarding() {
         country: selectedCountry,
         currency: selectedCurrency,
       });
-      if (result?.commercial_offer?.planId!=='free'||result.commercial_offer.revision!==TRP_CATALOG_VERSION||result.commercial_offer.commercialEnabled!==false||!result?.success || !result?.readiness?.ready || !result?.organization?.id || !result?.branch?.id || result.branch.organization_id !== result.organization.id || result.branch.active !== true || result.branch.is_primary !== true || result.account?.role !== 'ORG_ADMIN' || result.account?.organization_id !== result.organization.id || result.account?.status !== 'active' || result.account?.user_id !== user.id || result.organization.status !== 'active' || result.organization.provisioning_status !== 'READY' || result.organization.plan !== 'basic' || result.organization.country !== selectedCountry || result.organization.currency !== selectedCurrency) {
+      if (!confirmedFreeBootstrapOffer(result?.commercial_offer)||!result?.success || !result?.readiness?.ready || !result?.organization?.id || !result?.branch?.id || result.branch.organization_id !== result.organization.id || result.branch.active !== true || result.branch.is_primary !== true || result.account?.role !== 'ORG_ADMIN' || result.account?.organization_id !== result.organization.id || result.account?.status !== 'active' || result.account?.user_id !== user.id || result.organization.status !== 'active' || result.organization.provisioning_status !== 'READY' || result.organization.plan !== 'basic' || result.organization.country !== selectedCountry || result.organization.currency !== selectedCurrency) {
         throw new Error('PROVISIONING_UNCONFIRMED');
       }
-      pendingBootstrap.current = { orgId: result.organization.id, branchId: result.branch.id, userId: user.id, country: selectedCountry, currency: selectedCurrency, requireFree:true };
+      pendingBootstrap.current = { orgId: result.organization.id, branchId: result.branch.id, userId: user.id, country: selectedCountry, currency: selectedCurrency, requireFree:true, policyId: result.commercial_offer.policyId };
       const key = progressKey(appParams.appId, user.id, result.organization.id);
       saveProgress(optionalProgressStorage(), key, 'welcome');
       setWizardKey(key);

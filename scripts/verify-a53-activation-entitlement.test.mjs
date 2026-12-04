@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { matchesInitialTenant } from '../src/components/onboarding/onboardingEntitlement.js';
+import { matchesInitialTenant, confirmedFreeBootstrapOffer } from '../src/components/onboarding/onboardingEntitlement.js';
 
 const expected = {orgId:'org-a', userId:'owner-a', branchId:'branch-a', country:'CR',currency:'CRC'};
 const context = () => ({
@@ -44,4 +44,48 @@ test('bootstrap rechecks effective server entitlement before entering wizard',()
  assert.match(s,/pendingBootstrap.current = \{ orgId: result.organization.id/);
  assert.match(s,/setEffectiveOrgId\(result\?\.organization\?\.id \|\| null\);\s*await checkUserStatus\(\)/);
  assert.match(s,/expected && primary\[0\].id !== expected.branchId/);
+});
+
+
+const offer = () => ({
+  planId:'free', policyId:'policy-a', revision:'2026-11-29-v2',
+  state:'pending_certification', commercialEnabled:false, limitsEnforced:false,
+  limits:{users:1,branches:1,newOrdersMonthly:30},
+});
+const freeExpected = {...expected,requireFree:true,policyId:'policy-a'};
+const freeContext = () => {
+  const c=context();
+  Object.assign(c.entitlement,{source:'explicit_policy',policy_id:'policy-a',commercial_offer:offer()});
+  return c;
+};
+test('Free bootstrap confirms same explicit policy and complete planned limits',()=>{
+  assert.equal(confirmedFreeBootstrapOffer(offer()),true);
+  assert.equal(matchesInitialTenant(freeContext(),freeExpected),true);
+});
+for (const [label,mutate] of [
+ ['missing policy identity',o=>delete o.policyId],
+ ['wrong plan',o=>o.planId='professional'],
+ ['stale revision',o=>o.revision='stale'],
+ ['unexpected state',o=>o.state='active'],
+ ['commercial activation',o=>o.commercialEnabled=true],
+ ['unexpected enforcement',o=>o.limitsEnforced=true],
+ ['wrong user limit',o=>o.limits.users=2],
+ ['wrong branch limit',o=>o.limits.branches=2],
+ ['wrong monthly OT limit',o=>o.limits.newOrdersMonthly=31],
+]) test('rejects Free offer '+label,()=>{
+ const o=offer();mutate(o);
+ assert.equal(confirmedFreeBootstrapOffer(o),false);
+ const c=freeContext();c.entitlement.commercial_offer=o;
+ assert.equal(matchesInitialTenant(c,freeExpected),false);
+});
+test('rejects policy substitution across bootstrap and readback',()=>{
+ const c=freeContext();c.entitlement.policy_id='policy-b';c.entitlement.commercial_offer.policyId='policy-b';
+ assert.equal(matchesInitialTenant(c,freeExpected),false);
+ assert.equal(matchesInitialTenant(freeContext(),{...freeExpected,policyId:undefined}),false);
+});
+test('rejects legacy fallback and duplicate organization in Free readback',()=>{
+ const c=freeContext();c.entitlement.source='legacy_compatibility';
+ assert.equal(matchesInitialTenant(c,freeExpected),false);
+ const d=freeContext();d.organizations.push({...d.organizations[0]});
+ assert.equal(matchesInitialTenant(d,freeExpected),false);
 });

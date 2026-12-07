@@ -15,35 +15,35 @@ export default function QuickActions() {
   const {t}=useI18n();
 
   const actions = [
-    { 
+    {
       label: 'Recibir equipo',
       required:'RECEPTION_OPERATIONS',
-      query:'?activation=first_work_order', 
-      icon: FileText, 
+      query:'?activation=first_work_order',
+      icon: FileText,
       color: 'from-emerald-500 to-teal-500',
       page: 'OrdenesTrabajo'
     },
-    { 
+    {
       label: 'Caja y cobros',
       i18nKey:'nav.checkout',
-      required:'SALE_OPERATIONS', 
-      icon: Plus, 
+      required:'SALE_OPERATIONS',
+      icon: Plus,
       color: 'from-blue-500 to-indigo-500',
       page: 'PuntoVenta'
     },
-    { 
+    {
       label: 'Agenda',
       i18nKey:'nav.agenda',
-      required:'AGENDA_OPERATIONS', 
-      icon: Calendar, 
+      required:'AGENDA_OPERATIONS',
+      icon: Calendar,
       color: 'from-purple-500 to-pink-500',
       page: 'Agenda'
     },
-    { 
+    {
       label: 'Inventario',
       i18nKey:'nav.inventory',
-      required:'INVENTORY_READ', 
-      icon: Package, 
+      required:'INVENTORY_READ',
+      icon: Package,
       color: 'from-orange-500 to-red-500',
       page: 'Inventario'
     },

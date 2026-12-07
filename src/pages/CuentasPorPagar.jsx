@@ -2,6 +2,7 @@ import { useI18n } from '@/i18n';
 import React, { useState, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import { readWorkshopRows } from '@/api/workshopRead';
 import PageGuard from '@/components/guards/PageGuard';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -44,9 +45,10 @@ function CuentasPorPagarContent() {
   const canRead = !!effectiveOrgId && (!isBranchRestricted || !!branchIdFijo);
 
   // Queries
-  const { data: proveedores = [] } = useQuery({
-    queryKey: ['proveedores', effectiveOrgId],
-    queryFn: () => base44.entities.Supplier.filter({ organization_id: effectiveOrgId, active: true }, '-created_date', 200),
+  const { data: proveedores = [],isError:suppliersFailed,isLoading:suppliersLoading,refetch:retrySuppliers } = useQuery({
+    queryKey: ['proveedores', effectiveOrgId,user?.id,userAccount?.id,'active'],
+    queryFn: () => readWorkshopRows((name,payload)=>base44.functions.invoke(name,payload),'Supplier',effectiveOrgId,{active:true}),
+    retry:false,
     enabled: canRead,
     staleTime: 300000
   });
@@ -59,7 +61,7 @@ function CuentasPorPagarContent() {
 
       const response = await base44.functions.invoke('operationalGateway', { operation: 'read', entity: 'PurchaseInvoice', method: 'filter', filter: query, sort: '-created_date', limit: 500 });
       const result = response?.data ?? response;
-      if (result?.error || result?.complete === false || !Array.isArray(result?.records) || result.records.length >= 500) throw new Error(result?.error || 'Listado incompleto o no confirmado');
+      if (result?.error || result?.complete !== true || !Array.isArray(result?.records) || result.records.length >= 500) throw new Error(result?.error || 'Listado incompleto o no confirmado');
       const allInvoices = result.records;
       return aplicarStatusInvoices(allInvoices).sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime());
     },
@@ -69,7 +71,8 @@ function CuentasPorPagarContent() {
 
   // Mutaciones
   const createInvoiceMutation = useMutation({
-    mutationFn: async (/** @type {Record<string, any>} */ data) => { const result = await base44.entities.PurchaseInvoice.create(withOrgId(data, userAccount)); if (!result?.id || result?.error) throw new Error(result?.error || "Factura no confirmada"); return result; },
+    mutationFn: async (/** @type {Record<string, any>} */ data) => { const result = await base44.entities.PurchaseInvoice.create(withOrgId(data, userAccount)); if (!result?.id || result?.error || result.organization_id!==effectiveOrgId || result.supplier_id!==data.supplier_id || result.invoice_number!==data.invoice_number || result.total_amount!==data.total_amount) throw new Error(result?.error || "Factura no confirmada"); return result; },
+    onError:()=>{void refetch();},
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['purchase-invoices'] });
       setShowModalFactura(false);
@@ -86,7 +89,7 @@ function CuentasPorPagarContent() {
       const filter = { organization_id: effectiveOrgId, ...(branchIdFijo ? { branch_id: branchIdFijo } : {}) };
       const response = await base44.functions.invoke('operationalGateway', { operation: 'read', entity: 'SupplierPayment', method: 'filter', filter, sort: '-created_date', limit: 500 });
       const result = response?.data ?? response;
-      if (result?.error || result?.complete === false || !Array.isArray(result?.records) || result.records.length >= 500) throw new Error(result?.error || 'No se confirmó el historial completo de pagos');
+      if (result?.error || result?.complete !== true || !Array.isArray(result?.records) || result.records.length >= 500) throw new Error(result?.error || 'No se confirmó el historial completo de pagos');
       return result.records;
     },
   });
@@ -103,7 +106,7 @@ function CuentasPorPagarContent() {
 
   const handleSubmitFactura = async (e) => {
     e.preventDefault();
-    if (invoiceLock.current || !canRead || !user?.id || isError || isLoading) return;
+    if (invoiceLock.current || !canRead || !user?.id || isError || isLoading || suppliersFailed || suppliersLoading || createInvoiceMutation.isError) return;
     const formData = new FormData(e.target);
     
     const supplier_id = formData.get('supplier_id');
@@ -185,7 +188,7 @@ function CuentasPorPagarContent() {
           <p className="text-slate-600">{t('finance.payablesHelp','Control de facturas y pagos a proveedores')}</p>
         </div>
         <Button
-          onClick={() => setShowModalFactura(true)}
+          disabled={suppliersFailed||suppliersLoading||!proveedores.length} onClick={() => {createInvoiceMutation.reset();setShowModalFactura(true);}}
           className="bg-emerald-600 hover:bg-emerald-700"
         >
           <Plus className="w-4 h-4 mr-2" />
@@ -193,6 +196,7 @@ function CuentasPorPagarContent() {
         </Button>
       </div>
 
+      {suppliersFailed&&<Alert><AlertDescription>Proveedores no confirmados. <Button variant="link" onClick={()=>retrySuppliers()}>Reintentar</Button></AlertDescription></Alert>}
       <Alert className="border-amber-300 bg-amber-50">
         <AlertDescription>
           Registro de abonos temporalmente protegido: requiere un proceso financiero que confirme el pago y el saldo de forma consistente. No se modificaron los importes históricos.
@@ -428,7 +432,7 @@ function CuentasPorPagarContent() {
               </Button>
               <Button
                 type="submit"
-                disabled={createInvoiceMutation.isPending}
+                disabled={createInvoiceMutation.isPending||createInvoiceMutation.isError||suppliersFailed||suppliersLoading}
                 className="bg-emerald-600 hover:bg-emerald-700"
               >
                 {createInvoiceMutation.isPending ? 'Guardando...' : 'Guardar'}

@@ -1,7 +1,8 @@
 import { useI18n } from '@/i18n';
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import { readWorkshopRows } from '@/api/workshopRead';
 import PageGuard from '@/components/guards/PageGuard';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -29,21 +30,27 @@ function ProveedoresContent() {
   const [proveedorEliminar, setProveedorEliminar] = useState(null);
   const [busqueda, setBusqueda] = useState('');
   const queryClient = useQueryClient();
+  const lock=useRef(false);
+  const [saveError,setSaveError]=useState('');
 
-  const { data: proveedores = [], isLoading } = useQuery({
-    queryKey: ['proveedores', effectiveOrgId],
-    queryFn: () => base44.entities.Supplier.filter({ organization_id: effectiveOrgId }, '-created_date', 200),
+  const { data: proveedores = [], isLoading,isError,refetch } = useQuery({
+    queryKey: ['proveedores', effectiveOrgId,user?.id,userAccount?.id,'all'],
+    queryFn: () => readWorkshopRows((name,payload)=>base44.functions.invoke(name,payload),'Supplier',effectiveOrgId),
+    retry:false,
     enabled: !!effectiveOrgId,
     staleTime: 300000
   });
 
+  const confirmSupplier=(record,id=null)=>{if(!record?.id||record.error||record.organization_id!==effectiveOrgId||(id&&record.id!==id))throw Error('Proveedor no confirmado. Consulta antes de repetir.');return record;};
   const createMutation = useMutation({
-    mutationFn: (/** @type {Record<string, any>} */ data) => base44.entities.Supplier.create(withOrgId(data, userAccount)),
+    mutationFn: (/** @type {Record<string, any>} */ data) => base44.entities.Supplier.create(withOrgId(data, userAccount)).then(record=>confirmSupplier(record)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['proveedores'] });
       setShowModal(false);
-      setProveedorEditar(null);
-    }
+      setProveedorEditar(null);setSaveError('');
+    },
+    onError:()=>{setSaveError('Guardado no confirmado. Consulta antes de repetir.');void refetch();},
+    onSettled:()=>{lock.current=false;}
   });
 
   const updateMutation = useMutation({
@@ -51,8 +58,10 @@ function ProveedoresContent() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['proveedores'] });
       setShowModal(false);
-      setProveedorEditar(null);
-    }
+      setProveedorEditar(null);setSaveError('');
+    },
+    onError:()=>{setSaveError('Guardado no confirmado. Consulta antes de repetir.');void refetch();},
+    onSettled:()=>{lock.current=false;}
   });
 
   const deleteMutation = useMutation({
@@ -64,19 +73,22 @@ function ProveedoresContent() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if(lock.current||saveError||isError||isLoading||!effectiveOrgId)return;
     const formData = new FormData(e.target);
     
     const data = {
-      name: formData.get('name'),
+      name: String(formData.get('name')||'').trim(),
       contact_name: formData.get('contact_name') || null,
       phone: formData.get('phone'),
       email: formData.get('email') || null,
       address: formData.get('address') || null,
       tax_id: formData.get('tax_id') || null,
-      payment_terms_days: parseInt(String(formData.get('payment_terms_days') ?? '')) || 30,
-      active: true
+      payment_terms_days: Number(formData.get('payment_terms_days') ?? 30),
+      active: proveedorEditar?.active ?? true
     };
 
+    if(!data.name||!Number.isInteger(data.payment_terms_days)||data.payment_terms_days<0)return;
+    lock.current=true;
     if (proveedorEditar) {
       updateMutation.mutate({ id: proveedorEditar.id, data });
     } else {
@@ -95,6 +107,7 @@ function ProveedoresContent() {
   const proveedoresActivos = proveedoresFiltrados.filter(p => p.active);
   const proveedoresInactivos = proveedoresFiltrados.filter(p => !p.active);
 
+  if(isError)return <div role="alert" className="space-y-2 rounded-lg border p-4"><p>No se pudo confirmar el listado de proveedores.</p><Button onClick={()=>refetch()}>{t('retry','Reintentar')}</Button></div>;
   if (isLoading) {
     return (
       <div className="flex items-center justify-center p-12">
@@ -258,12 +271,13 @@ function ProveedoresContent() {
       <Dialog open={!!proveedorEliminar} onOpenChange={(open) => { if (!open) setProveedorEliminar(null); }}><DialogContent className="max-w-md"><DialogHeader><DialogTitle>{t('tail.deleteSupplier','Eliminar proveedor')}</DialogTitle></DialogHeader><div className="space-y-4"><p className="text-sm text-slate-600">Vas a eliminar <strong>{proveedorEliminar?.name}</strong>. Revisa que sea el proveedor correcto antes de continuar.</p><div className="flex justify-end gap-3"><Button variant="outline" onClick={() => setProveedorEliminar(null)}>{t('tail.cancel','Cancelar')}</Button><Button variant="destructive" onClick={() => { deleteMutation.mutate(proveedorEliminar.id); setProveedorEliminar(null); }}>{t('tail.deleteSupplier','Eliminar proveedor')}</Button></div></div></DialogContent></Dialog>
 
       {/* Modal */}
-      <Dialog open={showModal} onOpenChange={setShowModal}>
+      <Dialog open={showModal} onOpenChange={open=>{if(!lock.current){setShowModal(open);if(!open){setSaveError('');void refetch();}}}}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>{proveedorEditar ? t('suppliers.edit','Editar Proveedor') : t('suppliers.new','Nuevo Proveedor')}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-4">
+            {saveError&&<p role="alert" className="text-red-700">{saveError}</p>}
             <div>
               <Label>{t('tail.supplierName','Nombre del Proveedor *')}</Label>
               <Input
@@ -321,18 +335,18 @@ function ProveedoresContent() {
                 name="payment_terms_days"
                 type="number"
                 min="0"
-                defaultValue={proveedorEditar?.payment_terms_days || 30}
+                defaultValue={proveedorEditar?.payment_terms_days ?? 30}
                 placeholder="30"
               />
             </div>
 
             <div className="flex gap-3 justify-end">
-              <Button type="button" variant="outline" onClick={() => setShowModal(false)}>
+              <Button type="button" variant="outline" disabled={createMutation.isPending||updateMutation.isPending} onClick={() => {setShowModal(false);setSaveError('');void refetch();}}>
                 Cancelar
               </Button>
               <Button
                 type="submit"
-                disabled={createMutation.isPending || updateMutation.isPending}
+                disabled={!!saveError || createMutation.isPending || updateMutation.isPending}
                 className="bg-emerald-600 hover:bg-emerald-700"
               >
                 {createMutation.isPending || updateMutation.isPending ? 'Guardando...' : 'Guardar'}

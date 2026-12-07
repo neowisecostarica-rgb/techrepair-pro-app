@@ -44,7 +44,7 @@ function GastosContent() {
 
   // Query gastos del mes
   const { data: gastos = [], isLoading, isError, refetch } = useQuery({
-    queryKey: ['gastos', effectiveOrgId, mesActual.toISOString(), branchIdFijo],
+    queryKey: ['gastos', effectiveOrgId, mesActual.toISOString(), branchIdFijo,user?.id,userAccount?.id,effectiveRole],
     queryFn: async () => {
       let query = { organization_id: effectiveOrgId };
       if (branchIdFijo) query.branch_id = branchIdFijo;
@@ -52,7 +52,7 @@ function GastosContent() {
       const response = await base44.functions.invoke('operationalGateway', { operation:'read', entity:'Expense', method:'filter', filter:query, sort:'-created_date', limit:500 });
       const payload = response?.data ?? response;
       const allGastos = payload?.records;
-      if (!Array.isArray(allGastos) || allGastos.length >= 500 || payload?.ok === false || payload?.complete === false || allGastos.some(g => typeof g.amount !== 'number' || !Number.isFinite(g.amount) || typeof g.date !== 'string')) throw new Error('No se confirmó la totalidad de gastos');
+      if (!Array.isArray(allGastos) || allGastos.length >= 500 || payload?.ok === false || payload?.complete !== true || allGastos.some(g => typeof g.amount !== 'number' || !Number.isFinite(g.amount) || typeof g.date !== 'string')) throw new Error('No se confirmó la totalidad de gastos');
       
       return allGastos.filter(g => {
         return g.date >= format(inicioMes, 'yyyy-MM-dd') && g.date <= format(finMes, 'yyyy-MM-dd');
@@ -63,8 +63,8 @@ function GastosContent() {
     staleTime: 300000 // 5 min
   });
 
-  function confirmExpense(record, expectedId = null) {
-    if (!record?.id || record?.error || (expectedId && record.id !== expectedId)) throw new Error('Registro no confirmado. Revisá los gastos antes de intentar nuevamente.');
+  function confirmExpense(record, expectedId = null, expected=null) {
+    if (!record?.id || record?.error || record.organization_id!==effectiveOrgId || (expected&&(record.amount!==expected.amount||record.date!==expected.date)) || (expectedId && record.id !== expectedId)) throw new Error('Registro no confirmado. Revisá los gastos antes de intentar nuevamente.');
     return record;
   }
   const invalidateExpenses = () => {
@@ -73,7 +73,7 @@ function GastosContent() {
   };
   // Mutaciones
   const createMutation = useMutation({
-    mutationFn: async (/** @type {Record<string, any>} */ data) => confirmExpense(await base44.entities.Expense.create(withOrgId(data, userAccount))),
+    mutationFn: async (/** @type {Record<string, any>} */ data) => confirmExpense(await base44.entities.Expense.create(withOrgId(data, userAccount)),null,data),
     onSuccess: () => {
       invalidateExpenses();
       setShowModal(false);
@@ -84,7 +84,7 @@ function GastosContent() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: async (/** @type {{id: string, data: Record<string, any>}} */ { id, data }) => confirmExpense(await base44.entities.Expense.update(id, data), id),
+    mutationFn: async (/** @type {{id: string, data: Record<string, any>}} */ { id, data }) => confirmExpense(await base44.entities.Expense.update(id, data), id,data),
     onSuccess: () => {
       invalidateExpenses();
       setShowModal(false);

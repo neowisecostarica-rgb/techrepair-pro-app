@@ -2,6 +2,7 @@ import { useI18n } from '@/i18n';
 import React, { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import {readAuthorizedBranches} from '@/api/branchRead';
 import PageGuard from '@/components/guards/PageGuard';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -103,7 +104,7 @@ function FinanzasContent() {
 
   const validPeriod = !!fechaDesde && !!fechaHasta && fechaDesde <= fechaHasta;
   const { data: metrics, isLoading: isLoadingMetrics, isError: isErrorMetrics, refetch: retryMetrics } = useQuery({
-    queryKey: ['financial-metrics', effectiveOrgId, effectiveRole, fechaDesde, fechaHasta, sucursalId, branchIdFijo],
+    queryKey: ['financial-metrics', effectiveOrgId, effectiveRole, fechaDesde, fechaHasta, sucursalId, branchIdFijo,user?.id,userAccount?.id],
     queryFn: async () => {
       const payload = {
         organization_id: effectiveOrgId,
@@ -121,14 +122,14 @@ function FinanzasContent() {
   });
 
   const { data: ventasPagadas = [], isError: salesError, isLoading: loadingSales, refetch: retrySales } = useQuery({
-    queryKey: ['finanzas-linea', effectiveOrgId, effectiveRole, fechaDesde, fechaHasta, sucursalId, branchIdFijo],
+    queryKey: ['finanzas-linea', effectiveOrgId, effectiveRole, fechaDesde, fechaHasta, sucursalId, branchIdFijo,user?.id,userAccount?.id],
     queryFn: async () => {
       let query = { organization_id: effectiveOrgId, estado: 'pagada' };
       if (branchIdFijo) query.branch_id = branchIdFijo;
       else if (sucursalId) query.branch_id = sucursalId;
       const response = await base44.functions.invoke('operationalGateway', { operation: 'read', method: 'filter', entity: 'Venta', filter: query, sort: '-created_date', limit: 500 });
       const result = response?.data ?? response;
-      if (result?.error || result?.complete === false || !Array.isArray(result?.records) || result.records.length >= 500) throw new Error('Historial de ventas incompleto o no confirmado');
+      if (result?.error || result?.complete !== true || !Array.isArray(result?.records) || result.records.length >= 500) throw new Error('Historial de ventas incompleto o no confirmado');
       const all = result.records;
       return all.filter(v => {
         const d = new Date(v.created_date);
@@ -143,8 +144,9 @@ function FinanzasContent() {
   });
 
   const { data: sucursales = [] } = useQuery({
-    queryKey: ['branches-finanzas', effectiveOrgId],
-    queryFn: () => base44.entities.Branch.filter({ organization_id: effectiveOrgId }, '-created_date', 100),
+    queryKey: ['branches-finanzas', effectiveOrgId,user?.id,userAccount?.id],
+    queryFn: () => readAuthorizedBranches((name,payload)=>base44.functions.invoke(name,payload),effectiveOrgId),
+    retry:false,
     enabled: !!effectiveOrgId && !isBranchAdmin,
   });
 

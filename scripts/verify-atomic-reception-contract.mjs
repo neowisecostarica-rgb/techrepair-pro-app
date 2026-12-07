@@ -328,7 +328,10 @@ test('11. success response drives navigation to the created record', async () =>
   const scenario = createScenario();
   const result = await invoke(loadHandler(scenario.client), validPayload());
   assert.equal(result.body.navigate_to, `/expediente/${result.body.work_order.id}`);
-  assert.match(pageSource, /navigate\(result\.navigate_to\)/u);
+  // The canonical server receipt still identifies the OT; the UI constructs
+  // its own local route, rather than trusting an arbitrary response URL.
+  assert.match(pageSource, /navigate\(`\/expediente\/\$\{encodeURIComponent\(result\.work_order\.id\)\}`/u);
+  assert.doesNotMatch(pageSource, /navigate\(result\.navigate_to\)/u);
 });
 
 test('12. controlled failures leave zero orphan equipment', async () => {

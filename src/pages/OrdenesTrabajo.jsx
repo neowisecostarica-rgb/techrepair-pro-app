@@ -3,6 +3,8 @@ import { formatDateTime } from '@/i18n/format';
 import React, { useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import { readAuthorizedBranches, branchReadState } from '@/api/branchRead';
+import { functionalSecurityCopy } from '@/config/functionalSecurityCopy';
 import { collectWorkOrderPages } from '@/lib/workOrderPagination';
 import { listIdentityAccounts } from '@/api/identity';
 
@@ -31,7 +33,7 @@ import QuickCreateClienteModal from '@/components/ot/QuickCreateClienteModal';
 import MotivoIngresoInput from '@/components/ot/MotivoIngresoInput';
 import BadgeEstadoPago from '@/components/ot/BadgeEstadoPago';
 import { crearOrdenTrabajo } from '@/components/ot/crearOrdenTrabajo';
-import { currentReceptionTerms, sameReceptionRequest, canOpenReception } from '@/components/ot/receptionDeliveryInteraction';
+import { currentReceptionTerms, sameReceptionRequest, canOpenReception, readReceptionTerms } from '@/components/ot/receptionDeliveryInteraction';
 import KanbanBoard from '@/components/kanban/KanbanBoard';
 
 import { WORK_ORDER_STATUSES } from '@/config/workOrderStatus';
@@ -47,6 +49,7 @@ export default function OrdenesTrabajo() {
 
 function OrdenesTrabajoContent() {
   const { locale, t } = useI18n();
+  const securityCopy = functionalSecurityCopy(locale);
   // TECHNICIAN accede en modo consulta — sin redirección
 
   const [showModal, setShowModal] = useState(false);
@@ -155,13 +158,15 @@ function OrdenesTrabajoContent() {
     retry: false,
   });
 
-  // branches y tecnicos aún desde base44 (no migrados)
-  const { data: branches = [] } = useQuery({
-    queryKey: ['branches', effectiveOrgId],
-    queryFn: () => base44.entities.Branch.filter({ organization_id: effectiveOrgId }, '-created_date', 200),
-    enabled: !!effectiveOrgId && showModal,
+  const branchQuery = useQuery({
+    queryKey: ['branches', effectiveOrgId, user?.id, userAccount?.id, 'confirmed'],
+    queryFn: () => readAuthorizedBranches((name,payload)=>base44.functions.invoke(name,payload),effectiveOrgId),
+    enabled: !!effectiveOrgId && !!user?.id && showModal,
     retry: false,
   });
+  const branchesState = branchReadState(branchQuery);
+  const branchesReady = branchesState === 'confirmed';
+  const branches = branchesReady ? branchQuery.data.filter(b=>b.active===true || (editingOT && b.id===editingOT.branch_id)) : [];
 
   // P0.4: eliminadas queries de diagnosticos y ventas — no se usan en esta vista, causaban slowdown
 
@@ -177,13 +182,10 @@ function OrdenesTrabajoContent() {
     retry: false,
   });
 
-  const { data: terminos = [], isSuccess: termsConfirmed, isFetching: termsFetching, isError: termsError } = useQuery({
-    queryKey: ['terminos', effectiveOrgId],
-    queryFn: () => base44.entities.TerminosYCondiciones.filter({
-      organization_id: effectiveOrgId,
-      activo: true
-    }, '-created_date', 50),
-    enabled: !!effectiveOrgId && showModal,
+  const { data: terminos = [], isSuccess: termsConfirmed, isFetching: termsFetching, isError: termsError, refetch: retryTerms } = useQuery({
+    queryKey: ['terminos', effectiveOrgId, user?.id, 'confirmed'],
+    queryFn: () => readReceptionTerms((name,payload)=>base44.functions.invoke(name,payload),effectiveOrgId),
+    enabled: !!effectiveOrgId && !!user?.id && showModal,
     retry: false,
   });
 
@@ -301,7 +303,7 @@ function OrdenesTrabajoContent() {
     e.preventDefault();
     
     // Validar términos configurados
-    if (!editingOT && !canOpenReception(effectiveRole)) return;
+    if (!editingOT && (!canOpenReception(effectiveRole) || !branchesReady)) return;
     if (!editingOT && !terminosActivos) {
       toast({ variant: 'destructive', title: t('workOrders.noTermsConfigured','No se pueden crear órdenes sin términos configurados') });
       return;
@@ -317,6 +319,12 @@ function OrdenesTrabajoContent() {
     }
 
     const formData = new FormData(e.target);
+    if (!editingOT && !branches.some(b=>b.id===formData.get('branch_id') && b.active===true)) {
+      receptionSubmitInFlightRef.current=false;
+      setGuardandoOT(false);
+      toast({variant:'destructive',title:securityCopy.unconfirmed,description:securityCopy.unavailable});
+      return;
+    }
     const correlationId = receptionCorrelationRef.current || crypto.randomUUID();
     receptionCorrelationRef.current = correlationId;
     
@@ -939,7 +947,7 @@ function OrdenesTrabajoContent() {
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="branch_id">{t('workOrders.branch','Sucursal *')}</Label>
-                <Select name="branch_id" defaultValue={editingOT?.branch_id || userAccount?.branch_id} required>
+                <Select name="branch_id" defaultValue={editingOT?.branch_id || userAccount?.branch_id} required disabled={!branchesReady && !editingOT}>
                   <SelectTrigger>
                     <SelectValue placeholder={t('tail.selectBranch','Seleccionar sucursal')} />
                   </SelectTrigger>
@@ -949,6 +957,8 @@ function OrdenesTrabajoContent() {
                     ))}
                   </SelectContent>
                 </Select>
+                {!editingOT && !branchesReady && <div role={branchesState==='loading'?'status':'alert'} className="text-xs text-slate-600"><p>{securityCopy[branchesState]}</p>{branchesState!=='loading'&&<Button type="button" variant="link" onClick={()=>branchQuery.refetch()}>{t('retry','Reintentar')}</Button>}</div>}
+                {!editingOT && branchesReady && branches.length===0 && <p role="status" className="text-xs text-slate-600">{securityCopy.empty}</p>}
               </div>
 
               <div className="space-y-2">
@@ -1042,7 +1052,12 @@ function OrdenesTrabajoContent() {
                     <Alert className="mt-3">
                       <AlertCircle className="w-4 h-4" />
                       <AlertDescription>
-                        {effectiveRole === 'ORG_ADMIN' ? (
+                        {termsFetching || !termsConfirmed || termsError ? (
+                          <div role="status" className="space-y-2">
+                            <p>{termsFetching?t('closure.loading','Cargando…'):securityCopy.unconfirmed}</p>
+                            {!termsFetching&&<Button type="button" variant="outline" size="sm" onClick={()=>retryTerms()}>{t('retry','Reintentar')}</Button>}
+                          </div>
+                        ) : effectiveRole === 'ORG_ADMIN' ? (
                           <div className="space-y-3">
                             <p className="text-sm">
                               {t('workOrders.termsConfigRequired','Antes de recibir equipos, debes configurar los Términos y Condiciones de tu taller.')}
@@ -1081,7 +1096,7 @@ function OrdenesTrabajoContent() {
               <Button 
                 type="submit" 
                 className="bg-teal-700 hover:bg-teal-800"
-                disabled={guardandoOT || createMutation.isPending || (!editingOT && (!terminosActivos || !selectedClienteId || (!selectedEquipoId && !showInlineEquipo) || (showInlineEquipo && (!newEquipoData.tipo || !newEquipoData.marca)) || !motivoIngreso))}
+                disabled={guardandoOT || createMutation.isPending || (!editingOT && (!branchesReady || !branches.length || !terminosActivos || !selectedClienteId || (!selectedEquipoId && !showInlineEquipo) || (showInlineEquipo && (!newEquipoData.tipo || !newEquipoData.marca)) || !motivoIngreso))}
               >
                 {(guardandoOT || createMutation.isPending) ? (
                   <><Loader2 className="w-4 h-4 mr-2 animate-spin" />{t('workOrders.saving','Guardando...')}</>

@@ -42,3 +42,19 @@ export function sameReceptionRequest(previous, next) {
 export function canOpenReception(role) {
   return ['ORG_ADMIN','BRANCH_ADMIN','SALES','CUSTOMER_SERVICE'].includes(role);
 }
+
+// Preserve the completeness envelope of the authorized gateway.
+export async function readReceptionTerms(invoke, organizationId) {
+  if (!organizationId) throw Error('RECEPTION_TERMS_UNCONFIRMED');
+  const response = await invoke('operationalGateway', {
+    operation:'read',method:'filter',entity:'TerminosYCondiciones',
+    filter:{organization_id:organizationId,activo:true},sort:'-created_date',limit:50,
+  });
+  const result = response?.data ?? response;
+  if (result?.error || result?.complete !== true || !Array.isArray(result.records) ||
+      result.records.length >= 50 ||
+      (result.records.length && !currentReceptionTerms(result.records, organizationId, true))) {
+    throw Error('RECEPTION_TERMS_UNCONFIRMED');
+  }
+  return result.records;
+}

@@ -26,7 +26,7 @@ export default function SolicitudesTecnicas({ ordenTrabajoId, userAccount }) {
     queryFn: async () => {
       const response = await base44.functions.invoke('technicalRequestCommand', { action: 'LIST_WORK_ORDER', orden_trabajo_id: ordenTrabajoId });
       const result = response?.data || response;
-      if (result?.error || !Array.isArray(result?.requests)) throw new Error(result?.error || 'No se pudieron consultar las solicitudes');
+      if (result?.error || !Array.isArray(result?.requests) || result.requests.length>=500 || result.requests.some(r=>r?.orden_trabajo_id!==ordenTrabajoId)) throw new Error(result?.error || 'No se pudieron consultar las solicitudes');
       return result.requests;
     },
     enabled: !!ordenTrabajoId,
@@ -46,6 +46,7 @@ export default function SolicitudesTecnicas({ ordenTrabajoId, userAccount }) {
       if (result?.error || !result?.request?.id || result.request.estado !== expected || result.request.orden_trabajo_id !== ordenTrabajoId || (data.request_id && result.request.id !== data.request_id)) throw new Error(result?.error || 'Solicitud no confirmada. Actualiza antes de repetir.');
       return result;
     },
+    onError: () => { void reloadRequests(); },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['solicitudes-tecnicas'] });
       setShowModal(false);
@@ -53,7 +54,7 @@ export default function SolicitudesTecnicas({ ordenTrabajoId, userAccount }) {
   });
 
   const execute = data => {
-    if (commandLock.current) return;
+    if (commandLock.current || requestsError || requestsLoading) return;
     commandLock.current = true;
     commandMutation.mutate(data, { onSettled: () => { commandLock.current = false; } });
   };
@@ -86,7 +87,7 @@ export default function SolicitudesTecnicas({ ordenTrabajoId, userAccount }) {
       <CardHeader className="border-b border-slate-100">
         <div className="flex items-center justify-between">
           <CardTitle className="text-lg flex items-center gap-2"><Package className="w-5 h-5 text-emerald-600" />{t('otTech.requests','Solicitudes Técnicas')}</CardTitle>
-          <Button onClick={() => setShowModal(true)} size="sm"><Plus className="w-4 h-4 mr-2" />{t('otTech.newRequest','Nueva Solicitud')}</Button>
+          <Button onClick={() => setShowModal(true)} disabled={requestsError||requestsLoading} size="sm"><Plus className="w-4 h-4 mr-2" />{t('otTech.newRequest','Nueva Solicitud')}</Button>
         </div>
       </CardHeader>
       <CardContent className="p-6">

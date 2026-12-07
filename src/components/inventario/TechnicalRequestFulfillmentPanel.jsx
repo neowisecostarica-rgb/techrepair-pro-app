@@ -21,7 +21,7 @@ export default function TechnicalRequestFulfillmentPanel({ items }) {
     queryFn: async () => {
       const response = await base44.functions.invoke('technicalRequestCommand', { action: 'LIST_PENDING' });
       const result = response?.data || response;
-      if (result?.error || !Array.isArray(result?.requests)) throw new Error(result?.error || 'Solicitudes no disponibles');
+      if (result?.error || !Array.isArray(result?.requests) || result.requests.length>=500 || result.requests.some(r=>r?.organization_id!==effectiveOrgId)) throw new Error(result?.error || 'Solicitudes no disponibles');
       return result.requests;
     },
   });
@@ -40,9 +40,10 @@ export default function TechnicalRequestFulfillmentPanel({ items }) {
         operation_key: operationKey,
       });
       const result = response?.data || response;
-      if (result?.error || result?.request?.id !== request.id || result.request.estado !== 'fulfilled') throw new Error(result?.error || 'Entrega no confirmada. Actualiza antes de repetir.');
+      if (result?.error || result?.request?.id !== request.id || result.request.estado !== 'fulfilled' || result.request.inventory_operation_key!==operationKey) throw new Error(result?.error || 'Entrega no confirmada. Actualiza antes de repetir.');
       return result;
     },
+    onError: () => { void refetch(); },
     onSuccess: (_, request) => {
       delete operationKeys.current[request.id];
       void refreshConfirmedFulfillmentViews(queryClient);

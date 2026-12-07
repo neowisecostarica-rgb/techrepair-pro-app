@@ -21,6 +21,7 @@ import { useI18n } from '@/i18n';
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import { readWorkshopRows } from '@/api/workshopRead';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -124,7 +125,10 @@ export default function PanelOperativoDiagnostico({
   const [confirmAnularOpen, setConfirmAnularOpen] = useState(false);
   const [decisionPendiente, setDecisionPendiente] = useState(null);
   const [motivoRechazo, setMotivoRechazo] = useState('');
-  const { user, controlledPilotMode } = useAuthContext();
+  const { user, userAccount, controlledPilotMode } = useAuthContext();
+  const scope=[organizationId,user?.id,userAccount?.id,effectiveRole];
+  const invoke=(name,payload)=>base44.functions.invoke(name,payload);
+  const canReadEvidence=['ORG_ADMIN','BRANCH_ADMIN','TECHNICIAN'].includes(effectiveRole);
 
   // RC2-GOLD-05: Para ORG_ADMIN/BRANCH_ADMIN, el tecnicoId del wizard es el técnico asignado a la OT.
   // Si no hay técnico asignado, usa el propio user.id como fallback.
@@ -134,33 +138,30 @@ export default function PanelOperativoDiagnostico({
     : (user?.id);
 
   // ── Queries ────────────────────────────────────────────────────────────────
-  const { data: diagList = [], isLoading: loadingDiag } = useQuery({
-    queryKey: ['panel-diag-tecnico', ot.id],
-    queryFn: () => base44.entities.DiagnosticoTecnico.filter({
-      orden_trabajo_id: ot.id,
-      organization_id: organizationId,
-    }, '-created_date', 20),
+  const { data: diagList = [], isLoading: loadingDiag,isError: diagFailed,refetch: retryDiag } = useQuery({
+    queryKey: ['panel-diag-tecnico', ot.id,...scope],
+    queryFn: () => readWorkshopRows(invoke,'DiagnosticoTecnico',organizationId,{orden_trabajo_id:ot.id}),
+    retry:false,
     enabled: !!ot.id,
     staleTime: 30_000,
   });
   const diag = diagList[0] || null;
 
-  const { data: docList = [], isLoading: loadingDoc } = useQuery({
-    queryKey: ['panel-diag-doc', ot.id],
-    queryFn: () => base44.entities.DiagnosticoDocumento.filter({
-      diagnostico_id: diag?.id,
-      organization_id: organizationId,
-    }),
+  const { data: docList = [], isLoading: loadingDoc,isError: docFailed,refetch: retryDoc } = useQuery({
+    queryKey: ['panel-diag-doc', ot.id,diag?.id,...scope],
+    queryFn: () => readWorkshopRows(invoke,'DiagnosticoDocumento',organizationId,{diagnostico_id:diag.id}),
+    retry:false,
     enabled: !!diag?.id,
     staleTime: 30_000,
   });
   // Documento activo (no anulado) más reciente
   const docActivo = docList.find(d => d.estado !== 'ANULADO') || null;
 
-  const { data: evidencias = [] } = useQuery({
-    queryKey: ['panel-evidencias', diag?.id],
-    queryFn: () => base44.entities.DiagnosticoEvidencia.filter({ diagnostico_id: diag.id }),
-    enabled: !!diag?.id,
+  const { data: evidencias = [],isLoading: loadingEvidence,isError:evidenceFailed,refetch:retryEvidence } = useQuery({
+    queryKey: ['panel-evidencias', diag?.id,...scope],
+    queryFn: () => readWorkshopRows(invoke,'DiagnosticoEvidencia',organizationId,{diagnostico_id:diag.id}),
+    enabled: !!diag?.id && canReadEvidence,
+    retry:false,
     staleTime: 60_000,
   });
 
@@ -408,10 +409,14 @@ export default function PanelOperativoDiagnostico({
   };
 
   // ── Loading state ─────────────────────────────────────────────────────────
-  const cargando = loadingDiag || loadingDoc;
+  const cargando = loadingDiag || loadingDoc || (canReadEvidence&&loadingEvidence);
+  const incomplete = diagFailed || docFailed || (canReadEvidence&&evidenceFailed);
 
   const docConfig  = DOC_ESTADO_CONFIG[docEstado]  || DOC_ESTADO_CONFIG.NO_EXISTE;
   const aproConfig = aprobacionEstado ? APRO_ESTADO_CONFIG[aprobacionEstado] : null;
+
+  if(incomplete) return <div role="alert" className="rounded-lg border p-4 space-y-2"><p>{t('diagnosisSummary.unavailable','No se pudo confirmar el diagnóstico y sus documentos.')}</p><Button variant="outline" onClick={()=>{if(diagFailed)retryDiag();if(docFailed)retryDoc();if(evidenceFailed)retryEvidence();}}>{t('retry','Reintentar')}</Button></div>;
+  if(cargando) return <p role="status">{t('diagnosisSummary.loading','Cargando diagnóstico…')}</p>;
 
   return (
     <>

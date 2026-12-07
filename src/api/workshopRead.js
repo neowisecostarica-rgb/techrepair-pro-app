@@ -1,5 +1,5 @@
 // UI confirmation only. The operational gateway remains the authority.
-const allowed=['OrdenTrabajo','DiagnosticoTecnico','Cliente','Equipo','Cotizacion','Venta','Garantia','OTEvent','ActividadTecnica'];
+const allowed=['OrdenTrabajo','DiagnosticoTecnico','Cliente','Equipo','Cotizacion','Venta','Garantia','OTEvent','ActividadTecnica','DiagnosticMasterRecord','DiagnosticoDocumento','DiagnosticoEvidencia','NoConformidad','Reciclaje','VentaItem'];
 export async function readWorkshopRows(invoke,entity,organizationId,filter={},limit=500){
  if(!allowed.includes(entity)||!organizationId)throw Error('WORKSHOP_READ_UNCONFIRMED');
  const scoped={...filter,organization_id:organizationId};

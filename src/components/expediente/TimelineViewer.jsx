@@ -13,6 +13,8 @@ import { useI18n } from '@/i18n';
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import { readWorkshopRows } from '@/api/workshopRead';
+import { useAuthContext } from '@/components/contexts/AuthContext';
 import { listIdentityAccounts } from '@/api/identity';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -239,30 +241,32 @@ const FILTRO_KEYS = { todos: 'timeline.filterAll', estado: 'timeline.filterState
 
 export default function TimelineViewer({ ordenTrabajoId, organizationId }) {
   const { t } = useI18n();
+  const {user,userAccount,effectiveRole}=useAuthContext();
+  const scope=[organizationId,user?.id,userAccount?.id,effectiveRole];
+  const invoke=(name,payload)=>base44.functions.invoke(name,payload);
   const [filtroActivo, setFiltroActivo] = useState('todos');
   const PAGE_SIZE = 20;
   const [page, setPage] = useState(1);
 
-  const { data: otEvents = [], isLoading: loadingEvents } = useQuery({
-    queryKey: ['timeline-events', ordenTrabajoId],
-    queryFn: () => base44.entities.OTEvent.filter({ orden_trabajo_id: ordenTrabajoId }),
+  const { data: otEvents = [], isLoading: loadingEvents, isError: eventsFailed, refetch: retryEvents } = useQuery({
+    queryKey: ['timeline-events', ordenTrabajoId,...scope],
+    queryFn: () => readWorkshopRows(invoke,'OTEvent',organizationId,{orden_trabajo_id:ordenTrabajoId}),
+    retry:false,
     enabled: !!ordenTrabajoId,
     staleTime: 30 * 1000,
   });
 
-  const { data: actividades = [], isLoading: loadingActs } = useQuery({
-    queryKey: ['timeline-actividades', ordenTrabajoId],
-    queryFn: () => base44.entities.ActividadTecnica.filter({
-      orden_trabajo_id: ordenTrabajoId,
-      soft_deleted: false,
-    }),
+  const { data: actividades = [], isLoading: loadingActs, isError: actsFailed, refetch: retryActs } = useQuery({
+    queryKey: ['timeline-actividades', ordenTrabajoId,...scope],
+    queryFn: () => readWorkshopRows(invoke,'ActividadTecnica',organizationId,{orden_trabajo_id:ordenTrabajoId,soft_deleted:false}),
+    retry:false,
     enabled: !!ordenTrabajoId,
     staleTime: 30 * 1000,
   });
 
   // ── Técnicos para resolver nombres en reasignaciones ─────────────────
   const { data: tecnicos = [] } = useQuery({
-    queryKey: ['timeline-tecnicos', organizationId],
+    queryKey: ['timeline-tecnicos', ...scope],
     queryFn: () => listIdentityAccounts(organizationId).then(({ accounts }) =>
       accounts.filter(account => account.role === 'TECHNICIAN')
     ),
@@ -288,6 +292,8 @@ export default function TimelineViewer({ ordenTrabajoId, organizationId }) {
 
   const itemsVisible = itemsFiltrados.slice(0, page * PAGE_SIZE);
   const hayMas = itemsFiltrados.length > itemsVisible.length;
+
+  if (eventsFailed || actsFailed) return <div role="alert" className="rounded-lg border p-4 space-y-2"><p>{t('sweep.timelineUnavailable','No se pudo confirmar la bitácora completa.')}</p><Button variant="outline" onClick={()=>{if(eventsFailed)retryEvents();if(actsFailed)retryActs();}}>{t('retry','Reintentar')}</Button></div>;
 
   if (isLoading) {
     return (

@@ -177,14 +177,14 @@ function SaasContent() {
 
   const showSection = (section) => consoleSection === section;
 
-  const { data: adminOverview, isLoading: adminOverviewLoading, isError: adminOverviewFailed, error: adminOverviewError, refetch: reloadAdminOverview } = useQuery({
-    queryKey: ['identity', 'admin-overview'],
+  const { data: adminOverview, isLoading: adminOverviewLoading, isFetching: adminOverviewFetching, isError: adminOverviewFailed, error: adminOverviewError, refetch: reloadAdminOverview } = useQuery({
+    queryKey: ['identity', 'admin-overview', authUser?.id],
     queryFn: async () => {
       const result = await getIdentityAdminOverview();
       if (!Array.isArray(result?.organizations) || !Array.isArray(result?.accounts) || !Array.isArray(result?.auditLogs) || !result?.entitlements || typeof result.entitlements !== 'object') throw new Error('Respuesta administrativa incompleta');
       return result;
     },
-    enabled: !authIsImpersonating,
+    enabled: !!authUser?.id && !authIsImpersonating,
   });
   const organizations = adminOverview?.organizations || [];
   const allUserAccounts = adminOverview?.accounts || [];
@@ -848,7 +848,7 @@ function SaasContent() {
           </Card>
           <PlanMatrixPanel/>
           <OperationMatrixPanel/>
-          <CommercialEntitlementsPanel organizations={organizations} entitlements={entitlementsByOrg} accounts={allUserAccounts} onRefresh={reloadAdminOverview} onManage={org=>{setManageInitialTab('detalles');setManageOrg(org)}}/>
+          <CommercialEntitlementsPanel key={authUser?.id} refreshing={adminOverviewFetching} impersonating={authIsImpersonating} pilotByOrg={adminOverview?.pilotByOrg} organizations={organizations} entitlements={entitlementsByOrg} accounts={allUserAccounts} onRefresh={reloadAdminOverview} onManage={org=>{setManageInitialTab('detalles');setManageOrg(org)}}/>
           <CommercialCatalogEditor key={user?.id} userId={user?.id}/>
         </div>
       )}

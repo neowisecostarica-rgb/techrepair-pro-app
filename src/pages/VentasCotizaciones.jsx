@@ -5,6 +5,7 @@ import { formatDateTime, formatDate } from '@/i18n/format';
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import { readWorkshopRows } from '@/api/workshopRead';
 import { getIdentityOrganization } from '@/api/identity';
 import { Link } from 'react-router-dom';
 import { createPageUrl } from '@/utils';
@@ -136,11 +137,10 @@ function VentasCotizacionesContent() {
     };
   }, []);
 
-  const { data: cotizaciones = [], isLoading } = useQuery({
-    queryKey: ['cotizaciones-ventas', effectiveOrgId],
-    queryFn: () => base44.entities.Cotizacion.filter({
-      organization_id: effectiveOrgId
-    }, '-created_date', 500),
+  const { data: cotizaciones = [], isLoading, isError: quotesFailed, refetch: retryQuotes } = useQuery({
+    queryKey: ['cotizaciones-ventas', effectiveOrgId,user?.id,userAccount?.id,effectiveRole],
+    queryFn: () => readWorkshopRows((name,payload)=>base44.functions.invoke(name,payload),'Cotizacion',effectiveOrgId),
+    retry:false,
     select: (data) => data.sort((a, b) => new Date(b.created_date).getTime() - new Date(a.created_date).getTime()),
     enabled: !!effectiveOrgId
   });
@@ -201,6 +201,8 @@ function VentasCotizacionesContent() {
     rechazada: { color: 'bg-red-100 text-red-700', icon: XCircle, label: 'Rechazada', i18nKey: 'quotes.rejected', indicador: '🔴' },
     vencida: { color: 'bg-orange-100 text-orange-700', icon: XCircle, label: 'Vencida', i18nKey: 'quotes.expired', indicador: '🔴' },
   };
+
+  if (quotesFailed) return <div role="alert" className="rounded-lg border p-4 space-y-3"><p>{t('common.error','No se pudo confirmar el listado de cotizaciones.')}</p><Button variant="outline" onClick={()=>retryQuotes()}>{t('retry','Reintentar')}</Button></div>;
 
   if (isLoading) {
     return (

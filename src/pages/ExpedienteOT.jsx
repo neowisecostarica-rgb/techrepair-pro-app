@@ -15,6 +15,8 @@ import React from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import { readWorkshopRecord, readWorkshopRows } from '@/api/workshopRead';
+import { functionalSecurityCopy } from '@/config/functionalSecurityCopy';
 import { listIdentityAccounts } from '@/api/identity';
 import { useAuthContext } from '@/components/contexts/AuthContext';
 import { Loader2, ArrowLeft, AlertCircle, Recycle, ShieldAlert } from 'lucide-react';
@@ -39,11 +41,14 @@ export default function ExpedienteOT() {
 }
 
 function ExpedienteOTContent() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const securityCopy = functionalSecurityCopy(locale);
   const { id } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { effectiveOrgId, effectiveRole } = useAuthContext();
+  const { effectiveOrgId, effectiveRole, user, userAccount } = useAuthContext();
+  const invoke=(name,payload)=>base44.functions.invoke(name,payload);
+  const identityScope=[effectiveOrgId,user?.id,userAccount?.id,effectiveRole];
   const canReadCommercial = ['ORG_ADMIN', 'BRANCH_ADMIN', 'SALES', 'CUSTOMER_SERVICE'].includes(effectiveRole);
   const canReadQuality = ['ORG_ADMIN', 'BRANCH_ADMIN', 'TECHNICIAN'].includes(effectiveRole);
 
@@ -54,11 +59,8 @@ function ExpedienteOTContent() {
 
   // ── Carga de OT principal ─────────────────────────────────────────────────
   const { data: ot, isLoading: loadingOT, isError: otLoadFailed, error: otLoadError, refetch: retryOTLoad } = useQuery({
-    queryKey: ['expediente-ot', id, effectiveOrgId],
-    queryFn: async () => {
-      const results = await base44.entities.OrdenTrabajo.filter({ id, organization_id: effectiveOrgId });
-      return results[0] || null;
-    },
+    queryKey: ['expediente-ot', id, ...identityScope],
+    queryFn: () => readWorkshopRecord(invoke,'OrdenTrabajo',effectiveOrgId,id),
     enabled: !!id && !!effectiveOrgId,
     staleTime: 60 * 1000,
     refetchInterval: 60 * 1000,
@@ -69,21 +71,21 @@ function ExpedienteOTContent() {
 
   // ── Carga paralela de datos relacionados ─────────────────────────────────
   const { data: cliente } = useQuery({
-    queryKey: ['expediente-cliente', ot?.cliente_id],
-    queryFn: () => base44.entities.Cliente.filter({ id: ot.cliente_id }).then(r => r[0]),
+    queryKey: ['expediente-cliente', ot?.cliente_id, ...identityScope],
+    queryFn: () => readWorkshopRecord(invoke,'Cliente',effectiveOrgId,ot.cliente_id),
     enabled: !!ot?.cliente_id,
     staleTime: 5 * 60 * 1000,
   });
 
   const { data: equipo } = useQuery({
-    queryKey: ['expediente-equipo', ot?.equipo_id],
-    queryFn: () => base44.entities.Equipo.filter({ id: ot.equipo_id }).then(r => r[0]),
+    queryKey: ['expediente-equipo', ot?.equipo_id, ...identityScope],
+    queryFn: () => readWorkshopRecord(invoke,'Equipo',effectiveOrgId,ot.equipo_id),
     enabled: !!ot?.equipo_id,
     staleTime: 5 * 60 * 1000,
   });
 
   const { data: tecnico } = useQuery({
-    queryKey: ['expediente-tecnico', ot?.tecnico_asignado_id],
+    queryKey: ['expediente-tecnico', ot?.tecnico_asignado_id, ...identityScope],
     queryFn: () => listIdentityAccounts(effectiveOrgId).then(({ accounts }) =>
       accounts.find(account => account.user_id === ot.tecnico_asignado_id)
     ),
@@ -92,10 +94,10 @@ function ExpedienteOTContent() {
   });
 
   // ── Carga de ventas relacionadas (para indicadores del header) ────────────
-  const { data: ventas = [] } = useQuery({
-    queryKey: ['expediente-ventas', id],
-    queryFn: () => base44.entities.Venta.filter({ referencia_ot_id: id }),
-    enabled: !!id && canReadCommercial,
+  const ventasQuery = useQuery({
+    queryKey: ['expediente-ventas', id, ...identityScope],
+    queryFn: () => readWorkshopRows(invoke,'Venta',effectiveOrgId,{referencia_ot_id:id}),
+    enabled: !!ot?.id && canReadCommercial,
     staleTime: 60 * 1000,
     refetchInterval: 60 * 1000,
     refetchIntervalInBackground: false,
@@ -103,10 +105,10 @@ function ExpedienteOTContent() {
   });
 
   // ── Carga de cotizaciones ─────────────────────────────────────────────────
-  const { data: cotizaciones = [] } = useQuery({
-    queryKey: ['expediente-cotizaciones', id],
-    queryFn: () => base44.entities.Cotizacion.filter({ orden_trabajo_id: id }),
-    enabled: !!id && canReadCommercial,
+  const cotizacionesQuery = useQuery({
+    queryKey: ['expediente-cotizaciones', id, ...identityScope],
+    queryFn: () => readWorkshopRows(invoke,'Cotizacion',effectiveOrgId,{orden_trabajo_id:id}),
+    enabled: !!ot?.id && canReadCommercial,
     staleTime: 60 * 1000,
   });
 
@@ -127,6 +129,10 @@ function ExpedienteOTContent() {
   });
 
   // ── Estados de pago derivados ────────────────────────────────────────────
+  const commercialConfirmed = canReadCommercial && ventasQuery.isSuccess && !ventasQuery.isError && cotizacionesQuery.isSuccess && !cotizacionesQuery.isError;
+  const ventas = commercialConfirmed ? ventasQuery.data : [];
+  const cotizaciones = commercialConfirmed ? cotizacionesQuery.data : [];
+  const commercialLoading = ventasQuery.isPending || cotizacionesQuery.isPending;
   const ventaPagada = ventas.find(v => v.estado === 'pagada' && v.tipo_concepto !== 'revision_diagnostico');
   const revisionPagada = ot?.diagnostico_habilitado;
   const cotizacionAprobada = cotizaciones.find(c => c.estado === 'aprobada');
@@ -206,8 +212,8 @@ function ExpedienteOTContent() {
         equipo={equipo}
         tecnico={tecnico}
         revisionPagada={revisionPagada}
-        cotizacionAprobada={!!cotizacionAprobada}
-        ventaPagada={!!ventaPagada}
+        cotizacionAprobada={commercialConfirmed ? !!cotizacionAprobada : null}
+        ventaPagada={commercialConfirmed ? !!ventaPagada : null}
       />
 
       {/* ── Centro de mando: la OT es la fuente única de verdad operativa ─── */}
@@ -271,12 +277,15 @@ function ExpedienteOTContent() {
         {/* ── FASE 6: Integración Comercial ─────────────────────────────────── */}
         {canReadCommercial && (
           <TabsContent value="comercial" className="mt-4">
-            <ExpedienteComercial
+            {!commercialConfirmed ? <div role={commercialLoading?'status':'alert'} className="rounded-lg border p-4 text-sm text-slate-600">
+              <p>{commercialLoading?t('closure.loading','Cargando…'):securityCopy.unconfirmed}</p>
+              {!commercialLoading&&<Button variant="outline" onClick={()=>{ventasQuery.refetch();cotizacionesQuery.refetch();}}>{t('retry','Reintentar')}</Button>}
+            </div> : <ExpedienteComercial
               ot={ot}
               ventas={ventas}
               cotizaciones={cotizaciones}
               effectiveRole={effectiveRole}
-            />
+            />}
           </TabsContent>
         )}
       </Tabs>

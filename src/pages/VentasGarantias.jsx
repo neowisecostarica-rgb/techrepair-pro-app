@@ -2,6 +2,7 @@ import { useI18n } from '@/i18n';
 import React, { useState, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import { readWorkshopRows } from '@/api/workshopRead';
 import PageGuard from '@/components/guards/PageGuard';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -26,7 +27,7 @@ export default function VentasGarantias() {
 function VentasGarantiasContent() {
   const { t } = useI18n();
   const { toast } = useToast();
-  const { effectiveOrgId, userAccount, effectiveRole } = useAuthContext();
+  const { effectiveOrgId, userAccount, effectiveRole, user } = useAuthContext();
   const isOrgAdmin = effectiveRole === 'ORG_ADMIN';
   const branchFilter = !isOrgAdmin && userAccount?.branch_id ? { branch_id: userAccount.branch_id } : {};
   const [busqueda, setBusqueda] = useState('');
@@ -41,11 +42,9 @@ function VentasGarantiasContent() {
   const filtroPorVencer = urlParams.get('porVencer') === 'true';
 
   const { data: garantias = [], isLoading, isError, refetch } = useQuery({
-    queryKey: ['garantias-ventas', effectiveOrgId, isOrgAdmin ? 'all' : userAccount?.branch_id],
-    queryFn: () => base44.entities.Garantia.filter({
-      organization_id: effectiveOrgId,
-      ...branchFilter
-    }, '-created_date', 500),
+    queryKey: ['garantias-ventas', effectiveOrgId, isOrgAdmin ? 'all' : userAccount?.branch_id,user?.id,userAccount?.id],
+    queryFn: () => readWorkshopRows((name,payload)=>base44.functions.invoke(name,payload),'Garantia',effectiveOrgId,branchFilter),
+    retry:false,
     select: (data) => data.sort((a, b) => new Date(b.created_date).getTime() - new Date(a.created_date).getTime()),
     enabled: canRead
   });

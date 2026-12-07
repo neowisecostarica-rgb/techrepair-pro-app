@@ -2,6 +2,7 @@ import { useI18n } from '@/i18n';
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import { readWorkshopRecord, diagnosisMatchesOrder } from '@/api/workshopRead';
 import { listIdentityAccounts } from '@/api/identity';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -16,32 +17,28 @@ export default function ResumenDiagnostico() {
   const urlParams = new URLSearchParams(window.location.search);
   const otId = urlParams.get('ot_id');
   const diagnosticoId = urlParams.get('diagnostico_id');
-  const { effectiveOrgId } = useAuthContext();
+  const { effectiveOrgId,user,effectiveRole,userAccount } = useAuthContext();
+  const scope=[effectiveOrgId,user?.id,userAccount?.id,effectiveRole];
+  const invoke=(name,payload)=>base44.functions.invoke(name,payload);
   const [vistaActiva, setVistaActiva] = useState('menu'); // 'menu' | '80mm' | 'a4'
 
   // Fetch OT
-  const { data: ordenTrabajo, isLoading: loadingOT } = useQuery({
-    queryKey: ['orden', otId],
-    queryFn: async () => {
-      const ots = await base44.entities.OrdenTrabajo.filter({ id: otId, organization_id: effectiveOrgId });
-      return ots[0];
-    },
+  const { data: ordenTrabajo, isLoading: loadingOT, isError: orderError, refetch: retryOrder } = useQuery({
+    queryKey: ['orden', otId, ...scope],
+    queryFn: () => readWorkshopRecord(invoke,'OrdenTrabajo',effectiveOrgId,otId),
     enabled: !!otId && !!effectiveOrgId,
   });
 
   // Fetch Diagnóstico Técnico
-  const { data: diagnostico, isLoading: loadingDiag } = useQuery({
-    queryKey: ['diagnostico-tecnico', diagnosticoId],
-    queryFn: async () => {
-      const diags = await base44.entities.DiagnosticoTecnico.filter({ id: diagnosticoId, organization_id: effectiveOrgId });
-      return diags[0];
-    },
-    enabled: !!diagnosticoId && !!effectiveOrgId,
+  const { data: diagnostico, isLoading: loadingDiag, isError: diagnosisError, refetch: retryDiagnosis } = useQuery({
+    queryKey: ['diagnostico-tecnico', diagnosticoId, otId, ...scope],
+    queryFn: () => readWorkshopRecord(invoke,'DiagnosticoTecnico',effectiveOrgId,diagnosticoId,{orden_trabajo_id:otId}),
+    enabled: !!diagnosticoId && !!otId && !!effectiveOrgId,
   });
 
   // Fetch Cliente
   const { data: cliente } = useQuery({
-    queryKey: ['cliente', ordenTrabajo?.cliente_id],
+    queryKey: ['cliente', ordenTrabajo?.cliente_id, ...scope],
     queryFn: async () => {
       const clientes = await base44.entities.Cliente.filter({ id: ordenTrabajo.cliente_id, organization_id: effectiveOrgId });
       return clientes[0];
@@ -51,7 +48,7 @@ export default function ResumenDiagnostico() {
 
   // Fetch Equipo
   const { data: equipo } = useQuery({
-    queryKey: ['equipo', ordenTrabajo?.equipo_id],
+    queryKey: ['equipo', ordenTrabajo?.equipo_id, ...scope],
     queryFn: async () => {
       const equipos = await base44.entities.Equipo.filter({ id: ordenTrabajo.equipo_id, organization_id: effectiveOrgId });
       return equipos[0];
@@ -61,7 +58,7 @@ export default function ResumenDiagnostico() {
 
   // Fetch Usuario técnico
   const { data: tecnico } = useQuery({
-    queryKey: ['user-account-tecnico', diagnostico?.tecnico_id],
+    queryKey: ['user-account-tecnico', diagnostico?.tecnico_id, ...scope],
     queryFn: async () => {
       const { accounts } = await listIdentityAccounts(effectiveOrgId);
       return accounts.find(account => account.user_id === diagnostico.tecnico_id);
@@ -69,12 +66,8 @@ export default function ResumenDiagnostico() {
     enabled: !!diagnostico?.tecnico_id,
   });
 
-  const handleGenerarCotizacion = () => {
-    window.location.href = createPageUrl('OrdenesTrabajo') + `?openCotizacion=${otId}`;
-  };
-
   const handleVolverAOrden = () => {
-    window.location.href = createPageUrl('OrdenesTrabajo') + `?openDetail=${otId}`;
+    window.location.href = `/expediente/${encodeURIComponent(ordenTrabajo.id)}`;
   };
 
   const handleImprimir80mm = () => {
@@ -100,7 +93,9 @@ export default function ResumenDiagnostico() {
     );
   }
 
-  if (!ordenTrabajo || !diagnostico) {
+  if (orderError || diagnosisError) return <div role="alert" className="p-6 space-y-3"><p>{t('diagnosisSummary.unavailable','Diagnóstico no disponible')}</p><Button onClick={()=>{retryOrder();retryDiagnosis();}}>{t('retry','Reintentar')}</Button></div>;
+
+  if (!diagnosisMatchesOrder(ordenTrabajo,diagnostico,effectiveOrgId)) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <Alert className="max-w-md">
@@ -248,11 +243,11 @@ export default function ResumenDiagnostico() {
         {/* Acciones Adicionales */}
         <div className="flex gap-3">
           <Button
-            onClick={handleGenerarCotizacion}
+            onClick={handleVolverAOrden}
             className="w-full bg-gradient-to-r from-emerald-500 to-blue-500"
           >
             <FileText className="w-4 h-4 mr-2" />
-            Generar Cotización
+            Abrir expediente
           </Button>
         </div>
       </div>

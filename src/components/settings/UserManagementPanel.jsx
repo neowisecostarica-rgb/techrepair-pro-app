@@ -140,6 +140,7 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
   };
 
   const handleActivate = (user) => {
+    if (user.branch_id && !branchesReady) return;
     updateUserMutation.mutate({
       id: user.id,
       data: { role: user.role, branch_id: user.branch_id || null, status: 'active' },
@@ -272,6 +273,7 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
                             variant="ghost"
                             size="sm"
                             onClick={() => handleActivate(user)}
+                            disabled={!!user.branch_id && !branchesReady}
                             className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
                           >
                             <UserCheck className="w-4 h-4" />
@@ -342,7 +344,7 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
               <Button type="button" variant="outline" onClick={() => setShowInviteModal(false)} disabled={inviting}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={inviting}>
+              <Button type="submit" disabled={!branchesReady || inviting}>
                 {inviting ? 'Invitando...' : 'Invitar usuario'}
               </Button>
             </div>
@@ -433,7 +435,7 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
                 </Button>
                 <Button 
                   type="submit"
-                  disabled={isLastActiveOrgAdmin(editingUser) || updateUserMutation.isPending}
+                  disabled={!branchesReady || isLastActiveOrgAdmin(editingUser) || updateUserMutation.isPending}
                 >
                   Guardar Cambios
                 </Button>

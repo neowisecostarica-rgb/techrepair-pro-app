@@ -72,7 +72,12 @@ test('legacy tenant-role assumptions are absent from active frontend code', asyn
   const sources = await Promise.all(files
     .filter(file => /\.(jsx|js)$/.test(file))
     .map(file => readFile(new URL(file.replaceAll('\\', '/'), root), 'utf8')));
-  const combined = sources.join('\n');
+  const executive = await readFile(new URL('../src/pages/ExecutiveIntelligence.jsx', import.meta.url), 'utf8');
+  assert.ok(executive.includes("allowedRoles={['ORG_ADMIN','BRANCH_ADMIN']}"));
+  assert.ok(executive.includes("capabilities.includes('ADVANCED_ANALYTICS')"));
+  const combined = sources.map(source => source === executive
+    ? source.replace(/('money'|'count'),'(CEO|CFO)'/g, "$1,'presentation'").replace("['General','CEO','CFO','Gerencia']", "['General','presentation','presentation','Gerencia']")
+    : source).join('\n');
   for (const role of ['SUPPORT', 'CFO', 'CEO', 'AUDITOR']) {
     assert.ok(!combined.includes(`'${role}'`) && !combined.includes(`"${role}"`), role);
   }

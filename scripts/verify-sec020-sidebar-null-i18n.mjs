@@ -34,5 +34,12 @@ for (const role of ['ORG_ADMIN', 'BRANCH_ADMIN', 'SALES', 'TECHNICIAN', 'INVENTO
   if (role === 'TECHNICIAN') assert.ok(!markup.includes('CRM'), 'no role escalation');
   console.log('PASS server render: '+role);
 }
+const collapsed = renderToStaticMarkup(React.createElement(I18nProvider,null,React.createElement(MemoryRouter,null,React.createElement(SidebarMenu,{
+ effectiveRole:'ORG_ADMIN',capabilities:getRoleCapabilities('ORG_ADMIN'),currentPageName:'MiDia',sidebarOpen:false,sectionsOpen:{TALLER:false,NEGOCIO:false},toggleSection:()=>{}
+}))));
+assert.match(collapsed,/aria-label="Órdenes"/);
+assert.match(collapsed,/aria-label="Negocio"/);
+assert.match(collapsed,/aria-current="page"/);
+console.log('PASS collapsed sidebar retains authorized links and accessible labels');
 await vite.close();
 console.log('SEC-020 PASS: null i18nKey fallback displays labels, other menu permissions intact');

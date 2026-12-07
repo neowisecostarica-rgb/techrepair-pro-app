@@ -38,7 +38,7 @@ for (const [key, next] of [
 ]) {
   check(`${key} solo se consulta al abrir formulario`, () => {
     const formQuery = section(orders, key, next);
-    assert.match(formQuery, /enabled:\s*!!effectiveOrgId && showModal/);
+    assert.match(formQuery, /enabled:\s*!!effectiveOrgId && (?:!!user\?\.id && )?showModal/);
     assert.match(formQuery, /retry:\s*false/);
   });
 }

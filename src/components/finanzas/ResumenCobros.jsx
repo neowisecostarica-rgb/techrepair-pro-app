@@ -1,4 +1,5 @@
 import React from 'react';
+import {nominalCents} from './financialReadConfirmation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 const methods = [['efectivo','Efectivo'], ['tarjeta','Tarjeta'], ['transferencia','Transferencia'], ['mixto','Mixto (sin desglose)'], ['unknown','Sin método confirmado']];
@@ -7,9 +8,9 @@ const amount = n => Number(n).toLocaleString('es-CR', { minimumFractionDigits: 2
 export default function ResumenCobros({ sales, loading, error, onRetry }) {
   const groups = Object.fromEntries(methods.map(([key]) => [key, { count: 0, cents: 0 }]));
   const seen = new Set();
-  let invalid = false;
+  let invalid = !Array.isArray(sales);
   for (const sale of sales || []) {
-    if (!sale.id || seen.has(sale.id) || sale.estado !== 'pagada' || typeof sale.total !== 'number' || !Number.isFinite(sale.total) || sale.total < 0 || !Number.isSafeInteger(Math.round(sale.total * 100))) {
+    if (!sale.id || seen.has(sale.id) || sale.estado !== 'pagada' || typeof sale.total !== 'number' || !Number.isFinite(sale.total) || sale.total < 0 || nominalCents(sale.total)===null) {
       invalid = true;
       continue;
     }

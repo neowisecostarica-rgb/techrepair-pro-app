@@ -1,3 +1,4 @@
+import {nominalCents} from './financialReadConfirmation';
 import {confirmedCashHistory,confirmedCashDraft} from './cashDraftConfirmation';
 import React, { useState, useRef } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
@@ -26,8 +27,8 @@ export default function ArqueoPreliminar({sales, loading, error, branchId, singl
  for(const sale of sales||[]){
   if(!sale.id||seen.has(sale.id)||sale.estado!=='pagada'||typeof sale.total!=='number'||!Number.isFinite(sale.total)||sale.total<0){invalid=true;continue;}
   seen.add(sale.id);
-  const cents=Math.round(sale.total*100);
-  if(!Number.isSafeInteger(cents)){invalid=true;continue;}
+  const cents=nominalCents(sale.total);
+  if(cents===null){invalid=true;continue;}
   if(sale.metodo_pago==='efectivo')cash+=cents;
   else if(!['tarjeta','transferencia'].includes(sale.metodo_pago))uncertain++;
  }

@@ -1,3 +1,4 @@
+import {invoiceBalance} from './financialReadConfirmation.js';
 /**
  * Calcula el status dinámico de una factura de compra (PurchaseInvoice)
  * NO persistir este status en BD - siempre calcularlo on-the-fly
@@ -5,9 +6,10 @@
 export function calcularStatusInvoice(invoice) {
   if (!invoice) return 'pending';
   
-  const saldo = invoice.total_amount - (invoice.paid_amount || 0);
+  const saldo = invoiceBalance(invoice);
   const hoy = new Date();
-  const vencimiento = new Date(invoice.due_date);
+  const vencimiento = new Date(invoice.due_date+'T23:59:59.999');
+  if(!Number.isFinite(vencimiento.getTime()))throw Error('INVOICE_DATE_UNCONFIRMED');
   
   // Pagado completamente
   if (saldo === 0) return 'paid';
@@ -31,7 +33,7 @@ export function aplicarStatusInvoices(invoices) {
   return invoices.map(invoice => ({
     ...invoice,
     status: calcularStatusInvoice(invoice),
-    saldo: invoice.total_amount - (invoice.paid_amount || 0)
+    saldo: invoiceBalance(invoice)
   }));
 }
 

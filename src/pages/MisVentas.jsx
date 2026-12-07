@@ -2,6 +2,8 @@ import { useI18n } from '@/i18n';
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import {confirmPersonalSales} from '@/components/finanzas/financialReadConfirmation';
+import {Button} from '@/components/ui/button';
 import { useAuthContext } from '@/components/contexts/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { TrendingUp, DollarSign, ShoppingCart, Calendar } from 'lucide-react';
@@ -11,19 +13,15 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 
 export default function MisVentas() {
   const { t } = useI18n();
-  const { user, effectiveOrgId } = useAuthContext();
+  const { user, effectiveOrgId,userAccount,effectiveRole } = useAuthContext();
 
-  const { data: ventas = [], isLoading } = useQuery({
-    queryKey: ['mis-ventas', effectiveOrgId, user?.id],
+  const { data: ventas = [], isLoading,isError,refetch } = useQuery({
+    queryKey: ['mis-ventas', effectiveOrgId, user?.id,userAccount?.id,userAccount?.branch_id,effectiveRole],
     queryFn: async () => {
-      if (!effectiveOrgId || !user?.id) return [];
-      const allVentas = await base44.entities.Venta.filter({
-        organization_id: effectiveOrgId,
-        created_by_user_id: user.id
-      }, '-created_date', 200);
-      return allVentas;
+      const response=await base44.functions.invoke('operationalGateway',{operation:'read',entity:'Venta',method:'filter',filter:{organization_id:effectiveOrgId,created_by_user_id:user.id},sort:'-created_date',limit:500});
+      return confirmPersonalSales(response?.data??response,effectiveOrgId,500);
     },
-    enabled: !!effectiveOrgId && !!user?.id,
+    enabled: !!effectiveOrgId && !!user?.id,retry:false,
   });
 
   const { data: clientes = [] } = useQuery({
@@ -82,6 +80,7 @@ export default function MisVentas() {
     .filter(v => v.estado === 'pagada')
     .slice(0, 10);
 
+  if(isError)return <div role="alert" className="rounded-lg border p-4"><p>No se pudieron confirmar tus ventas.</p><Button variant="link" onClick={()=>refetch()}>{t('retry','Reintentar')}</Button></div>;
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-screen">

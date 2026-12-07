@@ -2,6 +2,8 @@ import { useI18n } from '@/i18n';
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import {readWorkshopRows} from '@/api/workshopRead';
+import {confirmSalesAmounts} from '@/components/finanzas/financialReadConfirmation';
 import PageGuard from '@/components/guards/PageGuard';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -25,7 +27,7 @@ export default function VentasHistorial() {
 
 function VentasHistorialContent() {
   const { t } = useI18n();
-  const { effectiveOrgId, userAccount, effectiveRole } = useAuthContext();
+  const { effectiveOrgId, userAccount, effectiveRole,user } = useAuthContext();
   const isOrgAdmin = effectiveRole === 'ORG_ADMIN';
   const branchScopeReady = isOrgAdmin || !!userAccount?.branch_id;
   const branchFilter = isOrgAdmin ? {} : { branch_id: userAccount?.branch_id };
@@ -40,25 +42,21 @@ function VentasHistorialContent() {
   const [fechaDesde, setFechaDesde] = useState(fechaDesdeDefault.toISOString().split('T')[0]);
   const [fechaHasta, setFechaHasta] = useState(new Date().toISOString().split('T')[0]);
 
-  const { data: ventas = [], isLoading, isError: salesHistoryError } = useQuery({
-    queryKey: ['ventas-historial', effectiveOrgId, fechaDesde, fechaHasta, isOrgAdmin ? 'all' : userAccount?.branch_id],
+  const { data: ventas = [], isLoading, isError: salesHistoryError,refetch:retrySalesHistory } = useQuery({
+    queryKey: ['ventas-historial', effectiveOrgId, fechaDesde, fechaHasta, isOrgAdmin ? 'all' : userAccount?.branch_id,user?.id,userAccount?.id,effectiveRole],
     queryFn: async () => {
-      const allVentas = await base44.entities.Venta.filter({
-        organization_id: effectiveOrgId,
-        ...branchFilter
-      }, '-created_date', 500);
+      const allVentas = confirmSalesAmounts(await readWorkshopRows((name,payload)=>base44.functions.invoke(name,payload),'Venta',effectiveOrgId,branchFilter));
       
       // Filtrar por fecha
       return allVentas.filter(v => {
         const ventaFecha = new Date(v.created_date);
-        const desde = new Date(fechaDesde);
-        const hasta = new Date(fechaHasta);
-        hasta.setHours(23, 59, 59);
+        const desde = new Date(fechaDesde+'T00:00:00');
+        const hasta = new Date(fechaHasta+'T23:59:59.999');
         return ventaFecha >= desde && ventaFecha <= hasta;
       });
     },
     select: (data) => data.sort((a, b) => new Date(b.created_date).getTime() - new Date(a.created_date).getTime()),
-    enabled: !!effectiveOrgId && branchScopeReady
+    enabled: !!effectiveOrgId && branchScopeReady, retry:false
   });
 
   const { data: clientes = [] } = useQuery({
@@ -108,7 +106,7 @@ function VentasHistorialContent() {
 
   if (!branchScopeReady || salesHistoryError) {
     return <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm">
-      No se pudo verificar el historial de ventas o la sucursal autorizada. No se mostrarán resultados vacíos como si fueran válidos.
+      No se pudo verificar el historial de ventas o la sucursal autorizada. No se mostrarán resultados vacíos como si fueran válidos. <Button variant="link" onClick={()=>retrySalesHistory()}>{t('retry','Reintentar')}</Button>
     </div>;
   }
 

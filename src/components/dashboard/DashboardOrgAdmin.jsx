@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { useI18n } from '@/i18n';
 import { useQuery } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import {useAuthContext} from '@/components/contexts/AuthContext';
+import {readWorkshopRows} from '@/api/workshopRead';
 import { collectWorkOrderPages } from '@/lib/workOrderPagination';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import StatsCard from './StatsCard';
@@ -21,7 +23,10 @@ const ESTADOS_ABIERTOS = [
   'EN_REVISION',
   'DIAGNOSTICADA',
   'COTIZADA',
+  'APROBADA',
   'EN_REPARACION',
+  'PRUEBAS',
+  'FINALIZADA',
 ];
 
 function safeDate(value) {
@@ -49,15 +54,8 @@ export default function DashboardOrgAdmin({ effectiveOrgId, effectiveRole, branc
   const startDate = startDateObj.toISOString().split('T')[0];
   const endDate = endDateObj.toISOString().split('T')[0];
 
-  const {
-    data: currentUser,
-    isLoading: loadingCurrentUser,
-  } = useQuery({
-    queryKey: ['dashboard-current-user'],
-    queryFn: () => base44.auth.me(),
-    staleTime: 300_000,
-  });
-
+  const {user:currentUser,userAccount,status}=useAuthContext();
+  const loadingCurrentUser=status!=='ready';
   const canLoadOrgData = !!effectiveOrgId && !!currentUser && (!isBranchAdmin || !!canonicalBranchId);
 
   const {
@@ -66,7 +64,7 @@ export default function DashboardOrgAdmin({ effectiveOrgId, effectiveRole, branc
     isError: financialError,
     refetch: retryFinancial,
   } = useQuery({
-    queryKey: ['dashboard-financial', effectiveOrgId, effectiveRole, canonicalBranchId, startDate, endDate],
+    queryKey: ['dashboard-financial', effectiveOrgId, effectiveRole, canonicalBranchId, startDate, endDate,currentUser?.id,userAccount?.id],
     queryFn: async () => {
       const res = await base44.functions.invoke('getFinancialMetrics', {
         organization_id: effectiveOrgId,
@@ -89,7 +87,7 @@ export default function DashboardOrgAdmin({ effectiveOrgId, effectiveRole, branc
     isError: ordersError,
     refetch: retryOrders,
   } = useQuery({
-    queryKey: ['ordenes-dashboard', effectiveOrgId, canonicalBranchId],
+    queryKey: ['ordenes-dashboard', effectiveOrgId, canonicalBranchId,currentUser?.id,userAccount?.id,effectiveRole],
     queryFn: async () => {
       const rows = await collectWorkOrderPages(payload => base44.functions.invoke('listWorkOrders', payload));
       return rows.filter(o => !canonicalBranchId || o.branch_id === canonicalBranchId);
@@ -121,16 +119,9 @@ export default function DashboardOrgAdmin({ effectiveOrgId, effectiveRole, branc
   });
 
   const { data: clientes = [], isError: clientsError, isLoading: loadingClients } = useQuery({
-    queryKey: ['clientes-count', effectiveOrgId, canonicalBranchId],
-    queryFn: () =>
-      base44.entities.Cliente.filter(
-        {
-          organization_id: effectiveOrgId,
-          ...(canonicalBranchId ? { branch_id: canonicalBranchId } : {}),
-        },
-        '-created_date',
-        500
-      ),
+    queryKey: ['clientes-count', effectiveOrgId, canonicalBranchId,currentUser?.id,userAccount?.id,effectiveRole],
+    queryFn:()=>readWorkshopRows((name,payload)=>base44.functions.invoke(name,payload),'Cliente',effectiveOrgId,canonicalBranchId?{branch_id:canonicalBranchId}:{}),
+    retry:false,
     enabled: canLoadOrgData,
     staleTime: 300_000,
   });
@@ -188,7 +179,7 @@ export default function DashboardOrgAdmin({ effectiveOrgId, effectiveRole, branc
 
   const ordenesTotal = ordenesMes.length;
   const ordenesAbiertas = ordenesMes.filter(o => ESTADOS_ABIERTOS.includes(o.estado)).length;
-  const ordenesCerradas = Math.max(ordenesTotal - ordenesAbiertas, 0);
+  const ordenesCerradas = ordenesMes.filter(o=>['ENTREGADA','CANCELADA'].includes(o.estado)).length;
 
   const clientesActivos = clientes.length;
 
@@ -284,7 +275,7 @@ export default function DashboardOrgAdmin({ effectiveOrgId, effectiveRole, branc
         />
 
         <StatsCard
-          title="Clientes Activos"
+          title={t('customers.title','Clientes registrados')}
           value={clientsError || loadingClients ? "—" : clientesActivos}
           icon={Users}
           bgColor="bg-purple-500"

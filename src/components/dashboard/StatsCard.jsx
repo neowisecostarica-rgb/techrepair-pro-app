@@ -8,11 +8,11 @@ export default function StatsCard({ title, value, icon: Icon, trend = null, tren
   return (
     <Card className="relative overflow-hidden border-0 shadow-lg hover:shadow-xl transition-all duration-300">
       <div className={`absolute top-0 right-0 w-32 h-32 ${bgColor} opacity-5 rounded-full -mr-16 -mt-16`} />
-      <CardContent className="p-6">
-        <div className="flex items-start justify-between">
-          <div className="flex-1">
+      <CardContent className="p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-slate-500 mb-2">{title}</p>
-            <h3 className="text-3xl font-bold text-slate-900 mb-3">{value}</h3>
+            <h3 className="text-2xl sm:text-3xl font-bold text-slate-900 mb-2 break-words tabular-nums">{value}</h3>
             {subtitle && (
               <p className="text-xs text-slate-500 mb-2">{subtitle}</p>
             )}
@@ -30,7 +30,7 @@ export default function StatsCard({ title, value, icon: Icon, trend = null, tren
               </div>
             )}
           </div>
-          <div className={`p-4 ${bgColor} bg-opacity-10 rounded-2xl`}>
+          <div className={`shrink-0 p-2 sm:p-3 ${bgColor} bg-opacity-10 rounded-2xl`}>
             <Icon className={`w-7 h-7 ${bgColor.replace('bg-', 'text-')}`} />
           </div>
         </div>

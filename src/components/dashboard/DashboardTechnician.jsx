@@ -2,6 +2,8 @@ import React from 'react';
 import { useI18n } from '@/i18n';
 import { useQuery } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import {readWorkshopRows} from '@/api/workshopRead';
+import {useAuthContext} from '@/components/contexts/AuthContext';
 import { Card, CardContent } from '@/components/ui/card';
 import StatsCard from './StatsCard';
 import { Wrench, Clock, CheckCircle } from 'lucide-react';
@@ -11,15 +13,15 @@ import { Button } from '@/components/ui/button';
 
 export default function DashboardTechnician({ effectiveOrgId, userId }) {
   const { t } = useI18n();
-  const { data: ordenes = [], isLoading } = useQuery({
-    queryKey: ['ordenes', effectiveOrgId, userId],
-    queryFn: () => base44.entities.OrdenTrabajo.filter({ 
-      organization_id: effectiveOrgId,
-      tecnico_asignado_id: userId
-    }, '-created_date', 200),
+  const {userAccount}=useAuthContext();
+  const { data: ordenes = [], isLoading,isError,refetch } = useQuery({
+    queryKey: ['ordenes', effectiveOrgId, userId,userAccount?.id,userAccount?.branch_id],
+    queryFn:()=>readWorkshopRows((name,payload)=>base44.functions.invoke(name,payload),'OrdenTrabajo',effectiveOrgId,{tecnico_asignado_id:userId}),
+    retry:false,
     enabled: !!effectiveOrgId && !!userId,
   });
 
+  if(isError)return <div role="alert" className="rounded-lg border p-4"><p>{t('ops.ordersUnavailable','Órdenes sin verificar')}</p><Button variant="link" onClick={()=>refetch()}>{t('retry','Reintentar')}</Button></div>;
   if (isLoading) {
     return (
       <div className="max-w-4xl mx-auto p-6 text-center">
@@ -71,7 +73,7 @@ export default function DashboardTechnician({ effectiveOrgId, userId }) {
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <StatsCard
-          title="Asignadas Hoy"
+          title="Recibidas hoy · asignadas a mí"
           value={ordenesHoy.length}
           icon={Wrench}
           bgColor="bg-emerald-500"
@@ -84,7 +86,7 @@ export default function DashboardTechnician({ effectiveOrgId, userId }) {
         />
         <StatsCard
           title="Tiempo Prom. (días)"
-          value={avgResolutionDays.toFixed(1)}
+          value={ordenesCompletadas.length?avgResolutionDays.toFixed(1):'—'}
           icon={CheckCircle}
           bgColor="bg-blue-500"
         />
@@ -108,7 +110,7 @@ export default function DashboardTechnician({ effectiveOrgId, userId }) {
               ordenesActivas.slice(0, 5).map(orden => (
                 <div key={orden.id} className="p-4 bg-slate-50 rounded-lg flex items-center justify-between">
                   <div>
-                    <p className="font-medium text-slate-900">OT-{orden.id.slice(0, 6)}</p>
+                    <p className="font-medium text-slate-900">{orden.codigo_ot || orden.id}</p>
                     <p className="text-sm text-slate-600">{orden.motivo_ingreso}</p>
                   </div>
                   <div className="text-right">

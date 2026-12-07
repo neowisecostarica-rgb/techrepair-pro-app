@@ -9,20 +9,26 @@ import { createPageUrl } from '../../utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { getIdentityAdminOverview } from '@/api/identity';
+import {useAuthContext} from '@/components/contexts/AuthContext';
+import {readPlatformCollection} from '@/api/platformCollectionRead';
+import {functionalSecurityCopy} from '@/config/functionalSecurityCopy';
 
 export default function DashboardSuperAdmin() {
-  const { t } = useI18n();
+  const { t,locale } = useI18n();
+  const {user}=useAuthContext();
   // Global queries (no org filter)
-  const { data: overview = {}, isLoading: loadingIdentity } = useQuery({
-    queryKey: ['identity', 'admin-overview'],
-    queryFn: getIdentityAdminOverview,
+  const { data: overview = {}, isLoading: loadingIdentity,isError:identityError,refetch:retryIdentity } = useQuery({
+    queryKey: ['identity', 'admin-overview',user?.id],
+    queryFn: async()=>{const result=await getIdentityAdminOverview();if(!Array.isArray(result?.organizations)||!Array.isArray(result?.accounts)||!Array.isArray(result?.auditLogs)||!result?.entitlements)throw Error('PLATFORM_METRICS_UNCONFIRMED');return result;},
+    enabled:!!user?.id,retry:false,
   });
   const organizations = overview.organizations || [];
   const userAccounts = overview.accounts || [];
 
-  const { data: ordenes = [], isLoading: loadingOrdenes } = useQuery({
-    queryKey: ['ordenes'],
-    queryFn: () => base44.entities.OrdenTrabajo.list('-created_date', 500),
+  const { data: ordenes = [], isLoading: loadingOrdenes,isError:ordersError,refetch:retryOrders } = useQuery({
+    queryKey: ['all-orders',user?.id],
+    queryFn: () => readPlatformCollection((name,payload)=>base44.functions.invoke(name,payload),'OrdenTrabajo'),
+    enabled:!!user?.id,retry:false,
   });
 
   const isLoading = loadingIdentity || loadingOrdenes;
@@ -50,26 +56,27 @@ export default function DashboardSuperAdmin() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <StatsCard
           title="Organizaciones activas"
-          value={orgsActivas}
+          value={identityError||organizations.length>=500?'—':orgsActivas}
           icon={Building2}
           bgColor="bg-purple-500"
-          subtitle={`${organizations.length} totales`}
+          subtitle={identityError||organizations.length>=500?functionalSecurityCopy(locale).unconfirmed:`${organizations.length} totales`}
         />
         <StatsCard
           title="Usuarios activos"
-          value={usuariosActivos}
+          value={identityError||userAccounts.length>=2000?'—':usuariosActivos}
           icon={Users}
           bgColor="bg-blue-500"
-          subtitle={`${userAccounts.length} totales`}
+          subtitle={identityError||userAccounts.length>=2000?functionalSecurityCopy(locale).unconfirmed:`${userAccounts.length} totales`}
         />
         <StatsCard
           title="Órdenes globales"
-          value={totalOrdenes}
+          value={ordersError?'—':totalOrdenes}
           icon={Wrench}
           bgColor="bg-emerald-500"
         />
       </div>
 
+      {(identityError||ordersError||organizations.length>=500||userAccounts.length>=2000)&&<div role="alert" className="rounded-lg border p-4 text-sm"><p>{functionalSecurityCopy(locale).metricsUnavailable}</p><Button variant="link" onClick={()=>{retryIdentity();retryOrders();}}>{t('retry','Reintentar')}</Button></div>}
       {/* Quick Action */}
       <Card className="border-0 shadow-lg">
         <CardContent className="p-6 text-center">

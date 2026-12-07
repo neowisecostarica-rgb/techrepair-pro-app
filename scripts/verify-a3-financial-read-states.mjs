@@ -6,7 +6,7 @@ const paging = read('src/lib/workOrderPagination.js');
 const finance = read('src/pages/Finanzas.jsx');
 const backend = read('base44/functions/getFinancialMetrics/entry.ts');
 const tests = [
- ['dashboard financial cache includes organization, role and branch', /\['dashboard-financial', effectiveOrgId, effectiveRole, canonicalBranchId, startDate, endDate\]/.test(dash)],
+ ['dashboard financial cache includes organization, role and branch', /\['dashboard-financial', effectiveOrgId, effectiveRole, canonicalBranchId, startDate, endDate,currentUser\?\.id,userAccount\?\.id\]/.test(dash)],
  ['failed metrics cannot render a false zero', /value=\{financialError \|\| !financialData \? "—"/.test(dash) && /!isLoadingMetrics && !isErrorMetrics && !!metrics/.test(finance)],
  ['malformed OT response cannot be interpreted as empty', /!Array\.isArray\(page\?\.records\)/.test(paging) && /collectWorkOrderPages/.test(dash) && /value=\{ordersError \? "—"/.test(dash)],
  ['OT chart and recent orders hidden on failed read', /\{!ordersError && <Card/.test(dash) && /\{!ordersError && <RecentOrders/.test(dash)],

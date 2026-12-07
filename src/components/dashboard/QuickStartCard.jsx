@@ -51,13 +51,13 @@ export default function QuickStartCard({
   return (
     <Card className="border-0 shadow-xl bg-gradient-to-br from-emerald-50 via-blue-50 to-purple-50 border-l-4 border-l-emerald-500">
       <CardHeader>
-        <div className="flex items-start justify-between">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <div className="w-12 h-12 bg-gradient-to-br from-emerald-500 to-blue-500 rounded-xl flex items-center justify-center">
               <Rocket className="w-6 h-6 text-white" />
             </div>
             <div>
-              <CardTitle className="text-2xl font-bold text-slate-900">
+              <CardTitle className="text-xl sm:text-2xl font-bold text-slate-900">
                 {t('preGo.quickTitle','Activa TRP con tu primer trabajo')}
               </CardTitle>
               <p className="text-sm text-slate-600 mt-1">
@@ -73,7 +73,7 @@ export default function QuickStartCard({
       </CardHeader>
       <CardContent className="space-y-4">
         {/* Progress Bar */}
-        <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+        <div role="progressbar" aria-label={t('preGo.completed','completado')} aria-valuemin={0} aria-valuemax={totalSteps} aria-valuenow={completedCount} className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
           <div 
             className="h-full bg-gradient-to-r from-emerald-500 to-blue-500 transition-all duration-500"
             style={{ width: `${progressPercent}%` }}

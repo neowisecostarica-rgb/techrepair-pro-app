@@ -41,14 +41,14 @@ export default function SidebarMenu({ effectiveRole, capabilities = [], currentP
       {categories.map((category, catIndex) => {
         const items = allowedItems.filter(item => item.category === category);
         const needsSeparator = catIndex > 0 && category !== null;
-        const isOpen = category === null || sectionsOpen[category] !== false;
+        const isOpen = !sidebarOpen || category === null || sectionsOpen?.[category] !== false;
 
         return (
           <div key={category ?? '__home__'} className={needsSeparator ? 'pt-4 mt-4 border-t border-white/10' : ''}>
             {/* Encabezado de sección colapsable */}
             {sidebarOpen && category && (
               <button
-                onClick={() => toggleSection(category)}
+                type="button" aria-expanded={isOpen} onClick={() => toggleSection(category)}
                 className="w-full px-3 mb-2 flex items-center gap-2 hover:bg-white/[0.06] rounded-lg py-1 transition-colors"
               >
                 {isOpen
@@ -69,9 +69,10 @@ export default function SidebarMenu({ effectiveRole, capabilities = [], currentP
                   key={`${item.path}-${item.label}`}
                   to={item.path === 'Saas' ? consoleSectionUrl(item.hash) : `${createPageUrl(item.path)}${item.hash ? `#${item.hash}` : ''}`}
                   aria-current={isActive ? 'page' : undefined}
-                  title={sidebarOpen ? (item.tooltip || item.label) : item.label}
+                  aria-label={item.i18nKey ? t(item.i18nKey, item.label) : item.label}
+                  title={item.i18nKey ? t(item.i18nKey, item.label) : item.label}
                   onClick={onNavigate}
-                  className={`flex items-center gap-3 px-4 py-3 rounded-[14px] transition-all duration-200 group ${
+                  className={`flex items-center gap-3 ${sidebarOpen?'px-4':'justify-center px-2'} py-3 rounded-[14px] transition-all duration-200 group ${
                     isActive
                       ? 'bg-teal-400/15 text-teal-100 ring-1 ring-inset ring-teal-300/25 shadow-[inset_3px_0_0_0_#2dd4bf]'
                       : 'text-slate-300/80 hover:bg-white/[0.06] hover:text-white'

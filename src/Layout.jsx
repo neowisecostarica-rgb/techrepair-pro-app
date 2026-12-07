@@ -88,7 +88,8 @@ function LayoutContent({ children, currentPageName }) {
     try {
       const saved = localStorage.getItem('sideMenuSections');
       if (saved) {
-        return JSON.parse(saved);
+        const parsed=JSON.parse(saved);
+        if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))return parsed;
       }
     } catch (e) {
       // Fallback si hay error al parsear
@@ -109,7 +110,7 @@ function LayoutContent({ children, currentPageName }) {
   const toggleSection = (category) => {
     const newState = {
       ...sectionsOpen,
-      [category]: !sectionsOpen[category]
+      [category]: sectionsOpen[category] === false
     };
     setSectionsOpen(newState);
     try {
@@ -267,7 +268,7 @@ function LayoutContent({ children, currentPageName }) {
               </button>
             </div>
 
-            <nav className="flex-1 overflow-y-auto p-4">
+            <nav aria-label="Navegación principal" className="flex-1 min-h-0 overflow-y-auto p-4">
               <div className="px-3 pb-3"><LanguageSwitcher compact={!sidebarOpen}/></div>
               <SidebarMenu
                 effectiveRole="SUPER_ADMIN"
@@ -478,6 +479,8 @@ function LayoutContent({ children, currentPageName }) {
               <button
                 onClick={() => setSidebarOpen(!sidebarOpen)}
                 className="p-2 text-slate-500 hover:text-white hover:bg-white/5 rounded-lg transition-colors"
+                aria-expanded={sidebarOpen}
+                aria-label={sidebarOpen ? 'Colapsar menú' : 'Expandir menú'}
                 title={sidebarOpen ? 'Colapsar menú' : 'Expandir menú'}
               >
                 {sidebarOpen ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
@@ -489,6 +492,7 @@ function LayoutContent({ children, currentPageName }) {
           <div className="px-4 pb-2">
             <button
               onClick={() => setSearchOpen(true)}
+              aria-label={t('nav.search','Buscar')}
               className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl border border-white/10 bg-white/[0.05] text-slate-300 hover:bg-white/10 hover:text-white hover:border-teal-400/30 transition-colors text-sm ${
                 sidebarOpen ? '' : 'justify-center'
               }`}
@@ -538,6 +542,7 @@ function LayoutContent({ children, currentPageName }) {
               ) : (
                 <button
                   onClick={handleLogout}
+                  aria-label={t('nav.logout','Cerrar sesión')}
                   className="w-full p-3 hover:bg-white/5 rounded-lg transition-colors"
                 >
                   <LogOut className="w-5 h-5 text-slate-500 hover:text-white mx-auto" />
@@ -550,7 +555,7 @@ function LayoutContent({ children, currentPageName }) {
 
       {/* Main Content */}
       <main data-trp-scroll-root className={`transition-all duration-300 ${sidebarOpen ? 'md:ml-64' : 'md:ml-20'}`}>
-        <div className="px-5 py-6 md:px-8 md:py-8 xl:px-10">
+        <div className="min-w-0 px-3 py-4 sm:px-5 sm:py-6 md:px-6 md:py-8 xl:px-10">
           <WorkspaceHeader currentPageName={currentPageName} t={t} entitlement={entitlement} onOpenMenu={() => setMobileMenuOpen(true)} />
           <div className="min-w-0">{children}</div>
           {/* Ads REV02: only the non-transactional Dashboard is a first-phase host.

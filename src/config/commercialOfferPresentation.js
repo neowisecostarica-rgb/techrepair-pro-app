@@ -14,7 +14,7 @@ export function eligibleOfferAssignments(entitlement){
 export function confirmedOfferAssignment(result,expected){
  const o=result?.commercial_offer;
  const plan=confirmedCommercialOffer({commercial_offer:o,policy_id:expected.policy_id,package_id:OFFER_PACKAGES[expected.plan_id]});
- return result?.success===true&&result.organization_id===expected.organization_id&&plan?.id===expected.plan_id;
+ return !!plan&&result?.success===true&&result.organization_id===expected.organization_id&&plan.id===expected.plan_id;
 }
 // A successful request is not evidence that the selected organization's contract was read back.
 export function confirmedOfferReadback(query,expected){

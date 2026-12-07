@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { useToast } from '@/components/ui/use-toast';
 import { Plus, Search, UserX, Edit, UserCheck } from 'lucide-react';
 
-export default function UserManagementPanel({ organizationId, currentUserId, branches }) {
+export default function UserManagementPanel({ organizationId, currentUserId, branches, branchesReady, branchFeedback, onRetryBranches, branchesLoading }) {
   const { t } = useI18n();
   const { effectiveRole, status } = useAuthContext();
   const { toast } = useToast();
@@ -99,7 +99,7 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
 
   const handleInviteUser = (e) => {
     e.preventDefault();
-    if (inviting || inviteUserMutation.isPending || !organizationId) return;
+    if (!branchesReady || inviting || inviteUserMutation.isPending || !organizationId) return;
     setInviting(true);
     const formData = new FormData(e.target);
     inviteUserMutation.mutate({
@@ -112,7 +112,7 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
   const handleUpdateUser = (e) => {
     e.preventDefault();
     const formData = new FormData(e.target);
-    if (!editingUser || updateUserMutation.isPending) return;
+    if (!branchesReady || !editingUser || updateUserMutation.isPending) return;
     const newStatus = formData.get('status') || editingUser.status;
     updateUserMutation.mutate({
       id: editingUser.id,
@@ -149,6 +149,7 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
 
 
   const getBranchName = (branchId) => {
+    if (branchId && !branchesReady) return 'Sin confirmar';
     const branch = branches.find(b => b.id === branchId);
     return branch?.name || '-';
   };
@@ -186,13 +187,14 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
         <CardHeader className="border-b border-slate-100">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle>{t('userAdmin.title','Gestión de Usuarios')}</CardTitle>
-            <Button onClick={() => setShowInviteModal(true)} size="sm">
+            <Button onClick={() => setShowInviteModal(true)} disabled={!branchesReady} size="sm">
               <Plus className="w-4 h-4 mr-2" />
               Invitar usuario
             </Button>
           </div>
         </CardHeader>
         <CardContent className="p-6 space-y-4">
+          {!branchesReady && <div role={branchesLoading ? 'status' : 'alert'} className="rounded-lg border p-3 text-sm text-slate-600"><p>{branchFeedback}</p>{!branchesLoading && <Button variant="outline" size="sm" className="mt-2" onClick={onRetryBranches}>{t('retry','Reintentar')}</Button>}</div>}
           {/* Búsqueda */}
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
@@ -249,7 +251,7 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
                             setShowEditModal(true);
                           }}
                           className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-                          disabled={isLastActiveOrgAdmin(user)}
+                          disabled={!branchesReady || isLastActiveOrgAdmin(user)}
                           title={isLastActiveOrgAdmin(user) ? 'Esta empresa debe tener al menos un administrador activo' : ''}
                         >
                           <Edit className="w-4 h-4" />

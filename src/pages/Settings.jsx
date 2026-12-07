@@ -2,6 +2,7 @@ import { useI18n } from '@/i18n';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import { readAuthorizedBranches, branchReadState } from '@/api/branchRead';
 import { getIdentityOrganization } from '@/api/identity';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -54,11 +55,18 @@ function SettingsContent() {
     enabled: !!effectiveOrgId,
   });
 
-  const { data: branches = [] } = useQuery({
-    queryKey: ['branches', effectiveOrgId],
-    queryFn: () => base44.entities.Branch.filter({ organization_id: effectiveOrgId }, '-created_date', 100),
-    enabled: !!effectiveOrgId,
+  const branchQuery = useQuery({
+    queryKey: ['branches', effectiveOrgId, user?.id, userAccount?.id, 'confirmed'],
+    queryFn: () => readAuthorizedBranches((name, payload) => base44.functions.invoke(name, payload), effectiveOrgId),
+    enabled: !!effectiveOrgId && !!user?.id && !!userAccount?.id,
+    retry: false,
   });
+  const branchState = branchReadState(branchQuery);
+  const branchesReady = branchState === 'confirmed';
+  const branches = branchesReady ? branchQuery.data : [];
+  const branchFeedback = branchState === 'loading' ? t('closure.loading','Cargando sucursales…')
+    : branchState === 'denied' ? 'Acceso a sucursales no autorizado. Verifica tu sesión y tus permisos.'
+    : 'No se pudo confirmar el listado de sucursales. Vuelve a consultar antes de realizar cambios.';
 
   const createBranchMutation = useMutation({
     mutationFn: async (/** @type {any} */ data) => {
@@ -97,7 +105,7 @@ function SettingsContent() {
 
   const handleCreateBranch = (e) => {
     e.preventDefault();
-    if (createBranchMutation.isPending || lifecycleMutation.isPending || !effectiveOrgId) return;
+    if (!branchesReady || createBranchMutation.isPending || lifecycleMutation.isPending || !effectiveOrgId) return;
     const formData = new FormData(e.target);
     createBranchMutation.mutate({
       action: 'CREATE',
@@ -109,6 +117,7 @@ function SettingsContent() {
   };
 
   const handleBranchLifecycle = (branch) => {
+    if (!branchesReady || !branches.some(b => b.id === branch.id && b.active === branch.active)) return;
     if (branch.active) {
       setBranchToDeactivate(branch);
       setDeactivationReason('');
@@ -262,13 +271,14 @@ function SettingsContent() {
           <Card className="border border-slate-200 shadow-sm">
             <CardHeader className="border-b border-slate-100 flex flex-row items-center justify-between">
               <CardTitle>{t('settings.branches','Sucursales')}</CardTitle>
-              <Button onClick={() => setShowBranchModal(true)} size="sm">
+              <Button onClick={() => setShowBranchModal(true)} disabled={!branchesReady} size="sm">
                 <Plus className="w-4 h-4 mr-2" />
                 Nueva Sucursal
               </Button>
             </CardHeader>
             <CardContent className="p-6">
               <div className="space-y-3">
+                {!branchesReady && <div role={branchState === 'loading' ? 'status' : 'alert'} className="space-y-3 py-5 text-center text-sm text-slate-600"><p>{branchFeedback}</p>{branchState !== 'loading' && <Button variant="outline" onClick={() => branchQuery.refetch()}>{t('retry','Reintentar')}</Button>}</div>}
                 {branches.map(branch => (
                   <div key={branch.id} className="flex items-center justify-between p-4 border border-slate-200 rounded-lg">
                     <div>
@@ -296,7 +306,7 @@ function SettingsContent() {
                     </div>
                   </div>
                 ))}
-                {branches.length === 0 && (
+                {branchesReady && branches.length === 0 && (
                   <p className="text-center text-slate-400 py-8">No hay sucursales registradas</p>
                 )}
               </div>
@@ -310,6 +320,10 @@ function SettingsContent() {
             organizationId={effectiveOrgId}
             currentUserId={user?.id}
             branches={branches}
+            branchesReady={branchesReady}
+            branchFeedback={branchFeedback}
+            onRetryBranches={() => branchQuery.refetch()}
+            branchesLoading={branchState === 'loading'}
           />
         </TabsContent>
 
@@ -322,7 +336,7 @@ function SettingsContent() {
       {/* Modal Nueva Sucursal */}
       <Dialog open={!!branchToDeactivate} onOpenChange={(open) => { if (!open) setBranchToDeactivate(null); }}>
         <DialogContent><DialogHeader><DialogTitle>{t('settings.deactivate','Desactivar sucursal')}</DialogTitle></DialogHeader>
-          <div className="space-y-4"><p className="text-sm text-slate-600">Indica el motivo para desactivar <strong>{branchToDeactivate?.name}</strong>.</p><div><Label>Motivo</Label><Input value={deactivationReason} onChange={(e) => setDeactivationReason(e.target.value)} /></div><div className="flex justify-end gap-3"><Button variant="outline" onClick={() => setBranchToDeactivate(null)}>{t('finalI18n.cancel','Cancelar')}</Button><Button variant="destructive" disabled={!deactivationReason.trim()} onClick={() => { lifecycleMutation.mutate({ action: 'DEACTIVATE', branch_id: branchToDeactivate.id, reason: deactivationReason.trim(), operation_key: `branch_deactivate_${crypto.randomUUID()}` }); setBranchToDeactivate(null); }}>Desactivar sucursal</Button></div></div>
+          <div className="space-y-4"><p className="text-sm text-slate-600">Indica el motivo para desactivar <strong>{branchToDeactivate?.name}</strong>.</p><div><Label>Motivo</Label><Input value={deactivationReason} onChange={(e) => setDeactivationReason(e.target.value)} /></div><div className="flex justify-end gap-3"><Button variant="outline" onClick={() => setBranchToDeactivate(null)}>{t('finalI18n.cancel','Cancelar')}</Button><Button variant="destructive" disabled={!branchesReady || !deactivationReason.trim() || !branches.some(b => b.id === branchToDeactivate?.id && b.active)} onClick={() => { if (!branchesReady || !branches.some(b => b.id === branchToDeactivate?.id && b.active)) return; lifecycleMutation.mutate({ action: 'DEACTIVATE', branch_id: branchToDeactivate.id, reason: deactivationReason.trim(), operation_key: `branch_deactivate_${crypto.randomUUID()}` }); setBranchToDeactivate(null); }}>Desactivar sucursal</Button></div></div>
         </DialogContent>
       </Dialog>
 
@@ -348,7 +362,7 @@ function SettingsContent() {
               <Button type="button" variant="outline" onClick={() => setShowBranchModal(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={createBranchMutation.isPending || lifecycleMutation.isPending}>{t('finalI18n.createBranch','Crear Sucursal')}</Button>
+              <Button type="submit" disabled={!branchesReady || createBranchMutation.isPending || lifecycleMutation.isPending}>{t('finalI18n.createBranch','Crear Sucursal')}</Button>
             </div>
           </form>
         </DialogContent>

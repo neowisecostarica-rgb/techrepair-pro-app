@@ -1,6 +1,7 @@
 import {TRP_PLANS} from '@/config/trpCommercialCatalog';
 import React, { useEffect, useState } from 'react';
 import { base44 } from '@/api/base44Client';
+import { readAuthorizedBranches, confirmPrimaryBranch } from '@/api/branchRead';
 import { createPageUrl } from '../utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Loader2, Building2, ArrowRight } from 'lucide-react';
@@ -71,14 +72,13 @@ export default function Onboarding() {
         const key = progressKey(appParams.appId, context.user.id, activeAccount.organization_id);
         const resumeStep = expected ? 'welcome' : readProgress(optionalProgressStorage(), key);
         if (resumeStep && activeAccount.role === 'ORG_ADMIN' && activeAccount.status === 'active' && org?.status === 'active' && org?.provisioning_status === 'READY') {
-          const branches = await base44.entities.Branch.filter({ organization_id: org.id, active: true }, '-created_date', 100);
-          const primary = (Array.isArray(branches) ? branches : []).filter(b => b?.organization_id === org.id && b.active === true && b.is_primary === true);
-          if (!Array.isArray(branches) || branches.length >= 100 || primary.length !== 1 || (expected && primary[0].id !== expected.branchId)) throw new Error('PRIMARY_BRANCH_UNCONFIRMED');
+          const branches = await readAuthorizedBranches((name, payload) => base44.functions.invoke(name, payload), org.id, true);
+          const primary = confirmPrimaryBranch(branches, expected?.branchId);
           pendingBootstrap.current = null;
           setCreatedOrg(org);
           setInitialEntitlement(context.entitlement||null);
           setEffectiveOrgId(org.id);
-          setPrimaryBranchId(primary[0].id);
+          setPrimaryBranchId(primary.id);
           setWizardKey(key);
           setInitialStep(resumeStep);
           setMode('wizard');

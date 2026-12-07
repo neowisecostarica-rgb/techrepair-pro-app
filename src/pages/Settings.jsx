@@ -1,4 +1,5 @@
 import { useI18n } from '@/i18n';
+import { functionalSecurityCopy } from '@/config/functionalSecurityCopy';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
@@ -38,7 +39,8 @@ export default function Settings() {
 }
 
 function SettingsContent() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const securityCopy = functionalSecurityCopy(locale);
   const { toast } = useToast();
   const { user, userAccount, effectiveOrgId } = useAuthContext();
   const [showBranchModal, setShowBranchModal] = useState(false);
@@ -64,9 +66,7 @@ function SettingsContent() {
   const branchState = branchReadState(branchQuery);
   const branchesReady = branchState === 'confirmed';
   const branches = branchesReady ? branchQuery.data : [];
-  const branchFeedback = branchState === 'loading' ? t('closure.loading','Cargando sucursales…')
-    : branchState === 'denied' ? 'Acceso a sucursales no autorizado. Verifica tu sesión y tus permisos.'
-    : 'No se pudo confirmar el listado de sucursales. Vuelve a consultar antes de realizar cambios.';
+  const branchFeedback = securityCopy[branchState] || securityCopy.unavailable;
 
   const createBranchMutation = useMutation({
     mutationFn: async (/** @type {any} */ data) => {
@@ -307,7 +307,7 @@ function SettingsContent() {
                   </div>
                 ))}
                 {branchesReady && branches.length === 0 && (
-                  <p className="text-center text-slate-400 py-8">No hay sucursales registradas</p>
+                  <p className="text-center text-slate-400 py-8">{securityCopy.empty}</p>
                 )}
               </div>
             </CardContent>

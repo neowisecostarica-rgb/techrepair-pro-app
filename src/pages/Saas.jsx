@@ -1,3 +1,4 @@
+import {readPlatformCollection} from '@/api/platformCollectionRead';
 import { TRP_PLANS, annualPrice } from '@/config/trpCommercialCatalog';
 import { commercialCopy } from '@/config/trpCommercialCopy';
 import AdConfiguration from '@/components/advertising/AdConfiguration';
@@ -193,26 +194,30 @@ function SaasContent() {
   const pilotLocked = org => adminOverview?.pilotByOrg?.[org?.id]?.enabled === true;
 
   const { data: allSucursales, isError: branchesQueryError, isPending: branchesQueryPending, refetch: retryBranchesQuery } = useQuery({
-    queryKey: ['all-branches'],
-    queryFn: () => base44.entities.Branch.list(),
-    enabled: !authIsImpersonating,
+    queryKey: ['all-branches', authUser?.id],
+    queryFn: () => readPlatformCollection((name,payload)=>base44.functions.invoke(name,payload), 'Branch'),
+    enabled: !!authUser?.id && !authIsImpersonating,
+    retry: false,
   });
 
   const { data: allOrders, isError: ordersQueryError, isPending: ordersQueryPending, refetch: retryOrdersQuery } = useQuery({
-    queryKey: ['all-orders'],
-    queryFn: () => base44.entities.OrdenTrabajo.list(),
-    enabled: !authIsImpersonating,
+    queryKey: ['all-orders', authUser?.id],
+    queryFn: () => readPlatformCollection((name,payload)=>base44.functions.invoke(name,payload), 'OrdenTrabajo'),
+    enabled: !!authUser?.id && !authIsImpersonating,
+    retry: false,
   });
 
   const { data: allGarantias, isError: warrantiesQueryError, isPending: warrantiesQueryPending, refetch: retryWarrantiesQuery } = useQuery({
-    queryKey: ['all-garantias'],
-    queryFn: () => base44.entities.Garantia.list(),
-    enabled: !authIsImpersonating,
+    queryKey: ['all-garantias', authUser?.id],
+    queryFn: () => readPlatformCollection((name,payload)=>base44.functions.invoke(name,payload), 'Garantia'),
+    enabled: !!authUser?.id && !authIsImpersonating,
+    retry: false,
   });
 
   const { data: partners, isError: partnersQueryError, isPending: partnersQueryPending, refetch: retryPartnersQuery } = useQuery({
-    queryKey: ['partners'],
+    queryKey: ['partners', authUser?.id],
     queryFn: () => base44.entities.Partner.list(),
+    enabled: !!authUser?.id && !authIsImpersonating,
   });
 
   // Secondary collection failures must never be interpreted as empty business data.

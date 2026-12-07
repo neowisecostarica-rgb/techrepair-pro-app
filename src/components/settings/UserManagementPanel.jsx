@@ -1,4 +1,5 @@
 import { useI18n } from '@/i18n';
+import { functionalSecurityCopy } from '@/config/functionalSecurityCopy';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
@@ -16,7 +17,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { Plus, Search, UserX, Edit, UserCheck } from 'lucide-react';
 
 export default function UserManagementPanel({ organizationId, currentUserId, branches, branchesReady, branchFeedback, onRetryBranches, branchesLoading }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { effectiveRole, status } = useAuthContext();
   const { toast } = useToast();
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -150,7 +151,7 @@ export default function UserManagementPanel({ organizationId, currentUserId, bra
 
 
   const getBranchName = (branchId) => {
-    if (branchId && !branchesReady) return 'Sin confirmar';
+    if (branchId && !branchesReady) return functionalSecurityCopy(locale).unconfirmed;
     const branch = branches.find(b => b.id === branchId);
     return branch?.name || '-';
   };

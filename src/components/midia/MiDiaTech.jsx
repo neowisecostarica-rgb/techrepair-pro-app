@@ -3,6 +3,7 @@ import { useI18n } from '@/i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import {readWorkshopRows} from '@/api/workshopRead';
 import { getSmartIntakeByWorkOrder } from '@/api/smartIntake';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -76,12 +77,9 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
   // Estados válidos: ASIGNADA, EN_REVISION, EN_REPARACION, PRUEBAS.
   // DIAGNOSTICADA, APROBADA, FINALIZADA, ENTREGADA, CANCELADA → fuera de Hoy.
   const { data: ordenes = [], isError: ordersError, isFetching: ordersFetching, refetch: refetchOrders } = useQuery({
-    queryKey: ['mis-ordenes', user?.id, effectiveOrgId],
-    queryFn: () => base44.entities.OrdenTrabajo.filter({
-      organization_id: effectiveOrgId,
-      tecnico_asignado_id: user.id,
-      estado: { $in: ['ASIGNADA', 'EN_REVISION', 'EN_REPARACION', 'PRUEBAS'] }
-    }, '-created_date', 200),
+    queryKey: ['mis-ordenes', user?.id, effectiveOrgId,userAccount?.id,userAccount?.branch_id],
+    queryFn: async()=> (await readWorkshopRows((name,payload)=>base44.functions.invoke(name,payload),'OrdenTrabajo',effectiveOrgId,{tecnico_asignado_id:user.id})).filter(o=>['ASIGNADA','EN_REVISION','EN_REPARACION','PRUEBAS'].includes(o.estado)),
+    retry:false,
     enabled: !!user?.id && !!effectiveOrgId,
     refetchInterval: 60 * 1000,
     refetchIntervalInBackground: false,
@@ -136,13 +134,8 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
   });
 
   const { data: actividadActiva, isError: activityError, isFetching: activityFetching, refetch: refetchActivity } = useQuery({
-    queryKey: ['actividad_activa', user?.id, effectiveOrgId],
-    queryFn: () => base44.entities.ActividadTecnica.filter({
-      organization_id: effectiveOrgId,
-      tecnico_id: user.id,
-      estado: 'en_progreso',
-      soft_deleted: false
-    }, '-created_date', 10),
+    queryKey: ['actividad_activa', user?.id, effectiveOrgId,userAccount?.id,userAccount?.branch_id],
+    queryFn:()=>readWorkshopRows((name,payload)=>base44.functions.invoke(name,payload),'ActividadTecnica',effectiveOrgId,{tecnico_id:user.id,estado:'en_progreso',soft_deleted:false}),
     enabled: !!user?.id && !!effectiveOrgId,
     select: (data) => selectActiveTechnicalActivity(data,effectiveOrgId,user?.id),
     retry: false

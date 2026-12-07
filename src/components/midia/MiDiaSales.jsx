@@ -2,6 +2,9 @@ import React from 'react';
 import { useI18n } from '@/i18n';
 import { useQuery } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import {readWorkshopRows} from '@/api/workshopRead';
+import {confirmPersonalSales} from '@/components/finanzas/financialReadConfirmation';
+import {useAuthContext} from '@/components/contexts/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -20,58 +23,39 @@ import { crmQueryKeys, invokeCrm } from '@/api/crm';
 
 export default function MiDiaSales({ user, effectiveOrgId }) {
   const { t } = useI18n();
+  const {userAccount}=useAuthContext();
+  const scope=[effectiveOrgId,user?.id,userAccount?.id,userAccount?.branch_id,'SALES'];
+  const invoke=(name,payload)=>base44.functions.invoke(name,payload);
+  const localDay=format(new Date(),'yyyy-MM-dd');
   const { data: crmData, isError: crmError, isPending: crmLoading } = useQuery({
-    queryKey: crmQueryKeys.list(effectiveOrgId),
+    queryKey: [...crmQueryKeys.list(effectiveOrgId),...scope.slice(1)],
     queryFn: () => invokeCrm('list', effectiveOrgId),
-    enabled: !!effectiveOrgId,
+    enabled: !!effectiveOrgId&&!!user?.id,
     staleTime: 30000,
   });
   const leads = crmData?.leads || [];
 
   const { data: cotizaciones = [], isError: quotesError, isPending: quotesLoading } = useQuery({
-    queryKey: ['cotizaciones', effectiveOrgId],
-    queryFn: async () => {
-      const cots = await base44.entities.Cotizacion.filter(
-        { organization_id: effectiveOrgId },
-        '-created_date',
-        50
-      );
-      return cots;
-    },
-    enabled: !!effectiveOrgId,
+    queryKey: ['cotizaciones', ...scope],
+    queryFn:()=>readWorkshopRows(invoke,'Cotizacion',effectiveOrgId,{vendedor_id:user.id}),
+    retry:false,
+    enabled: !!effectiveOrgId&&!!user?.id,
     staleTime: 30000,
   });
 
   const { data: ventas = [], isError: salesError, isPending: salesLoading } = useQuery({
-    queryKey: ['ventas', effectiveOrgId],
-    queryFn: async () => {
-      const ventas = await base44.entities.Venta.filter(
-        { organization_id: effectiveOrgId },
-        '-created_date',
-        50
-      );
-      return ventas;
-    },
-    enabled: !!effectiveOrgId,
+    queryKey: ['ventas', ...scope],
+    queryFn:()=>invoke('operationalGateway',{operation:'read',entity:'Venta',method:'filter',filter:{organization_id:effectiveOrgId,created_by_user_id:user.id},sort:'-created_date',limit:500}).then(r=>confirmPersonalSales(r?.data??r,effectiveOrgId,500)),
+    retry:false,
+    enabled: !!effectiveOrgId&&!!user?.id,
     staleTime: 30000,
   });
 
   const { data: citas = [], isError: agendaError, isPending: agendaLoading } = useQuery({
-    queryKey: ['citas-hoy', effectiveOrgId],
-    queryFn: async () => {
-      // Citas usan fecha calendario local, no el día UTC (puede ser mañana en Costa Rica).
-      const hoy = format(new Date(), 'yyyy-MM-dd');
-      const citas = await base44.entities.Cita.filter(
-        { 
-          organization_id: effectiveOrgId,
-          fecha: hoy
-        },
-        'hora_inicio',
-        50
-      );
-      return citas;
-    },
-    enabled: !!effectiveOrgId,
+    queryKey: ['citas-hoy', ...scope,localDay],
+    queryFn:()=>readWorkshopRows(invoke,'Cita',effectiveOrgId,{fecha:localDay}),
+    retry:false,
+    enabled: !!effectiveOrgId&&!!user?.id,
     staleTime: 60000,
   });
 
@@ -81,7 +65,7 @@ export default function MiDiaSales({ user, effectiveOrgId }) {
     format(new Date(v.created_date), 'yyyy-MM-dd') === hoyLocal
   );
 
-  const ventasPropias = ventasHoy.filter(v => v.created_by_user_id === user?.id && v.estado === 'pagada');
+  const ventasPropias = ventasHoy.filter(v => v.estado === 'pagada');
   const citasPropias = citas.filter(c => c.tecnico_asignado_id === user?.id);
 
   const leadsSeguimiento = leads.filter(l => 

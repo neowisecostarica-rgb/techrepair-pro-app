@@ -16,5 +16,5 @@ assert.ok(boundary.includes('role="alert"'));
 assert.ok(boundary.includes('window.location.reload()'));
 assert.ok(!boundary.includes('this.state.error?.message'), 'do not expose backend errors in UI');
 assert.ok(sales.includes("queryFn: () => invokeCrm('list', effectiveOrgId)"));
-assert.ok(admin.includes("base44.entities.OrdenTrabajo.filter"));
+assert.ok(admin.includes("readWorkshopRows(invoke,'OrdenTrabajo',effectiveOrgId"));
 console.log('PASS SEC-017 MiDia role routing, render error containment, safe retry, backend-only reads preserved');

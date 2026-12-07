@@ -27,7 +27,7 @@ function MiDiaContent() {
   // A failed render must not leave a blank page. The key also isolates failures
   // when Base44 changes the native session without reloading the tab.
   return (
-    <MiDiaErrorBoundary key={`${user?.id || 'no-user'}:${effectiveRole || 'no-role'}`} panel={panel}>
+    <MiDiaErrorBoundary key={`${user?.id || 'no-user'}:${effectiveRole || 'no-role'}:${effectiveOrgId||'no-org'}:${userAccount?.id||'no-account'}:${userAccount?.branch_id||'no-branch'}`} panel={panel}>
       {panel === 'ADMIN' ? (
         <MiDiaAdmin user={user} effectiveOrgId={effectiveOrgId} effectiveRole={effectiveRole} />
       ) : panel === 'SALES' ? (

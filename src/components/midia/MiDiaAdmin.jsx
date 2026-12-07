@@ -2,6 +2,8 @@ import { useI18n } from '@/i18n';
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
+import {readWorkshopRows} from '@/api/workshopRead';
+import {useAuthContext} from '@/components/contexts/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -25,94 +27,64 @@ import { Link } from 'react-router-dom';
 
 export default function MiDiaAdmin({ user, effectiveOrgId, effectiveRole }) {
   const { t } = useI18n();
-  const { data: todasOrdenes = [] } = useQuery({
-    queryKey: ['todas-ordenes', effectiveOrgId],
-    queryFn: async () => {
-      const ots = await base44.entities.OrdenTrabajo.filter(
-        { organization_id: effectiveOrgId },
-        '-created_date',
-        100
-      );
-      return ots;
-    },
-    enabled: !!effectiveOrgId,
-    staleTime: 60 * 1000,
-    refetchInterval: 60 * 1000,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: false,
-    retry: false, // Evita duplicar solicitudes durante una saturación del gateway.
+  const {userAccount}=useAuthContext();
+  const scope=[effectiveOrgId,user?.id,userAccount?.id,effectiveRole,userAccount?.branch_id];
+  const scopeReady=!!effectiveOrgId&&!!user?.id&&(effectiveRole!=='BRANCH_ADMIN'||!!userAccount?.branch_id);
+  const invoke=(name,payload)=>base44.functions.invoke(name,payload);
+  const localDay=format(new Date(),'yyyy-MM-dd');
+  const todasOrdenesQuery = useQuery({
+    queryKey: ['todas-ordenes', ...scope],
+    queryFn:()=>readWorkshopRows(invoke,'OrdenTrabajo',effectiveOrgId,{}),
+    enabled:scopeReady,retry: false,staleTime:60000,refetchInterval:60 * 1000,refetchIntervalInBackground:false,refetchOnWindowFocus:false
   });
+  const todasOrdenes=todasOrdenesQuery.data??[];
 
-  const { data: ventas = [] } = useQuery({
-    queryKey: ['ventas', effectiveOrgId],
-    queryFn: async () => {
-      const ventas = await base44.entities.Venta.filter(
-        { organization_id: effectiveOrgId },
-        '-created_date',
-        50
-      );
-      return ventas;
-    },
-    enabled: !!effectiveOrgId,
-    staleTime: 30000,
+  const ventasQuery = useQuery({
+    queryKey: ['ventas', ...scope],
+    queryFn:()=>readWorkshopRows(invoke,'Venta',effectiveOrgId,{}),
+    enabled:scopeReady,retry: false,staleTime:60000
   });
+  const ventas=ventasQuery.data??[];
 
-  const { data: cotizaciones = [] } = useQuery({
-    queryKey: ['cotizaciones', effectiveOrgId],
-    queryFn: async () => {
-      const cots = await base44.entities.Cotizacion.filter(
-        { organization_id: effectiveOrgId },
-        '-created_date',
-        50
-      );
-      return cots;
-    },
-    enabled: !!effectiveOrgId,
-    staleTime: 30000,
+  const cotizacionesQuery = useQuery({
+    queryKey: ['cotizaciones', ...scope],
+    queryFn:()=>readWorkshopRows(invoke,'Cotizacion',effectiveOrgId,{}),
+    enabled:scopeReady,retry: false,staleTime:60000
   });
+  const cotizaciones=cotizacionesQuery.data??[];
 
-  const { data: citas = [] } = useQuery({
-    queryKey: ['citas-hoy', effectiveOrgId],
-    queryFn: async () => {
-      const hoy = new Date().toISOString().split('T')[0];
-      const citas = await base44.entities.Cita.filter(
-        { 
-          organization_id: effectiveOrgId,
-          fecha: hoy
-        },
-        'hora_inicio',
-        50
-      );
-      return citas;
-    },
-    enabled: !!effectiveOrgId,
-    staleTime: 60000,
+  const citasQuery = useQuery({
+    queryKey: ['citas-hoy', ...scope,localDay],
+    queryFn:()=>readWorkshopRows(invoke,'Cita',effectiveOrgId,{fecha:localDay}),
+    enabled:scopeReady,retry: false,staleTime:60000
   });
+  const citas=citasQuery.data??[];
 
-  const { data: clientes = [] } = useQuery({
-    queryKey: ['clientes', effectiveOrgId],
-    queryFn: () => base44.entities.Cliente.filter({
-      organization_id: effectiveOrgId
-    }, '-created_date', 200),
-    enabled: !!effectiveOrgId,
+  const clientesQuery = useQuery({
+    queryKey: ['clientes', ...scope],
+    queryFn:()=>readWorkshopRows(invoke,'Cliente',effectiveOrgId,{}),
+    enabled:scopeReady,retry: false,staleTime:60000
   });
+  const clientes=clientesQuery.data??[];
 
   const getClienteName = (clienteId) => {
     const cliente = clientes.find(c => c.id === clienteId);
     return cliente?.nombre_completo || 'Cliente sin identificar';
   };
 
-  const { data: equipos = [] } = useQuery({
-    queryKey: ['equipos', effectiveOrgId],
-    queryFn: () => base44.entities.Equipo.filter({ organization_id: effectiveOrgId }, '-created_date', 200),
-    enabled: !!effectiveOrgId,
+  const equiposQuery = useQuery({
+    queryKey: ['equipos', ...scope],
+    queryFn:()=>readWorkshopRows(invoke,'Equipo',effectiveOrgId,{}),
+    enabled:scopeReady,retry: false,staleTime:60000
   });
+  const equipos=equiposQuery.data??[];
 
-  const { data: garantias = [] } = useQuery({
-    queryKey: ['garantias-midia', effectiveOrgId],
-    queryFn: () => base44.entities.Garantia.filter({ organization_id: effectiveOrgId }, '-created_date', 200),
-    enabled: !!effectiveOrgId,
+  const garantiasQuery = useQuery({
+    queryKey: ['garantias-midia', ...scope],
+    queryFn:()=>readWorkshopRows(invoke,'Garantia',effectiveOrgId,{}),
+    enabled:scopeReady,retry: false,staleTime:60000
   });
+  const garantias=garantiasQuery.data??[];
 
   const getEquipoInfo = (equipoId) => {
     const equipo = equipos.find(e => e.id === equipoId);
@@ -179,6 +151,9 @@ export default function MiDiaAdmin({ user, effectiveOrgId, effectiveRole }) {
     ...otsListasParaRevision,
   ].slice(0, 8);
 
+  const reads=[todasOrdenesQuery,ventasQuery,cotizacionesQuery,citasQuery,clientesQuery,equiposQuery,garantiasQuery];
+  if(!scopeReady||reads.some(q=>q.isError))return <div role="alert" className="rounded-lg border p-4 space-y-2"><p>{t('ops.dashboardPartialError','No se pudo confirmar la bandeja operativa.')}</p><Button variant="outline" disabled={!scopeReady} onClick={()=>reads.filter(q=>q.isError).forEach(q=>q.refetch())}>{t('retry','Reintentar')}</Button></div>;
+  if(reads.some(q=>q.isPending))return <p role="status">{t('closure.loading','Cargando…')}</p>;
   return (
     <div className="max-w-7xl mx-auto space-y-8">
       <div className="mb-6">
@@ -239,7 +214,7 @@ export default function MiDiaAdmin({ user, effectiveOrgId, effectiveRole }) {
                         </Button>
                       </Link>
                     ) : (
-                      <Link to={`/expediente/${ot.id}`}>
+                      <Link to={`/expediente/${encodeURIComponent(ot.id)}`}>
                         <Button size="sm" className="w-full sm:w-auto">
                           <Play className="w-4 h-4 mr-2" />
                           Abrir e iniciar
@@ -287,7 +262,7 @@ export default function MiDiaAdmin({ user, effectiveOrgId, effectiveRole }) {
           ) : (
             <>
               {otsVencidas.slice(0, 3).map(ot => (
-                <Link key={ot.id} to={`/expediente/${ot.id}`}>
+                <Link key={ot.id} to={`/expediente/${encodeURIComponent(ot.id)}`}>
                   <div className="flex items-center justify-between p-3 bg-white rounded-lg hover:shadow-md transition-shadow cursor-pointer">
                     <div className="flex items-center gap-3">
                       <AlertCircle className="w-5 h-5 text-red-500" />
@@ -302,7 +277,7 @@ export default function MiDiaAdmin({ user, effectiveOrgId, effectiveRole }) {
               ))}
 
               {cotizacionesPorVencer.slice(0, 2).map(cot => (
-                <Link key={cot.id} to={createPageUrl('OrdenesTrabajo')}>
+                <Link key={cot.id} to={createPageUrl('VentasCotizaciones')}>
                   <div className="flex items-center justify-between p-3 bg-white rounded-lg hover:shadow-md transition-shadow cursor-pointer">
                     <div className="flex items-center gap-3">
                       <FileText className="w-5 h-5 text-orange-500" />
@@ -359,7 +334,7 @@ export default function MiDiaAdmin({ user, effectiveOrgId, effectiveRole }) {
               <p className="text-sm font-medium text-slate-700 mb-2">Cola de Revisión ({otsColaRevision.length})</p>
               <div className="space-y-2">
                 {otsColaRevision.slice(0, 3).map(ot => (
-                  <Link key={ot.id} to={`/expediente/${ot.id}`}>
+                  <Link key={ot.id} to={`/expediente/${encodeURIComponent(ot.id)}`}>
                     <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer">
                       <div>
                         <p className="font-medium text-slate-900">{ot.codigo_ot}</p>
@@ -378,7 +353,7 @@ export default function MiDiaAdmin({ user, effectiveOrgId, effectiveRole }) {
               <p className="text-sm font-medium text-slate-700 mb-2">OTs Críticas ({otsCriticas.length})</p>
               <div className="space-y-2">
                 {otsCriticas.slice(0, 3).map(ot => (
-                  <Link key={ot.id} to={`/expediente/${ot.id}`}>
+                  <Link key={ot.id} to={`/expediente/${encodeURIComponent(ot.id)}`}>
                     <div className="flex items-center justify-between p-3 bg-yellow-50 rounded-lg hover:bg-yellow-100 transition-colors cursor-pointer">
                       <div>
                         <p className="font-medium text-slate-900">{ot.codigo_ot}</p>
@@ -397,7 +372,7 @@ export default function MiDiaAdmin({ user, effectiveOrgId, effectiveRole }) {
               <p className="text-sm font-medium text-slate-700 mb-2">Mis OTs ({otsPropias.length})</p>
               <div className="space-y-2">
                 {otsPropias.slice(0, 3).map(ot => (
-                  <Link key={ot.id} to={`/expediente/${ot.id}`}>
+                  <Link key={ot.id} to={`/expediente/${encodeURIComponent(ot.id)}`}>
                     <div className="flex items-center justify-between p-3 bg-emerald-50 rounded-lg hover:bg-emerald-100 transition-colors cursor-pointer">
                       <div>
                         <p className="font-medium text-slate-900">{ot.codigo_ot}</p>

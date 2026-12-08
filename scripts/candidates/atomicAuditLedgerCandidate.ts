@@ -158,3 +158,43 @@ export async function reserveFreeOrder(db:LedgerQuery,input:OperationIdentity){
  if(row.receipt_id===null&&row.decision==='QUOTA_EXCEEDED')return {decision:'QUOTA_EXCEEDED' as const,quotaMonth};
  throw Error('QUOTA_RESERVATION_UNCONFIRMED');
 }
+
+// Recovery of a business effect already independently confirmed. Offline only.
+// A trusted backend verifier must establish actor/branch/payload identity and
+// durable business + audit evidence. No mutation is executed by this method.
+const RECONCILE = `UPDATE trp_operation_ledger SET state='COMMITTED',receipt_id=$4,updated_at=now()
+WHERE organization_id=$1 AND operation_id=$2 AND fingerprint=$3
+AND state IN ('RESERVED','UNCERTAIN') AND receipt_id IS NULL
+RETURNING fingerprint,owner_token,state,receipt_id`;
+export const operationReconciliationSql = {read:READ_OPERATION,confirm:RECONCILE};
+type VerifiedOperationReceipt = OperationIdentity & {receiptId:string, businessConfirmed:true, auditConfirmed:true};
+type ReceiptVerifier = (identity:Readonly<OperationIdentity>)=>Promise<VerifiedOperationReceipt|null>;
+export async function reconcileConfirmedOperation(db:LedgerQuery,input:OperationIdentity,verifyReceipt:ReceiptVerifier){
+ if(!db?.query||typeof verifyReceipt!=='function')throw Error('RECONCILIATION_NOT_CONFIGURED');
+ const params=operationParams(input);
+ const read=async()=>{
+  const result=await db.query(READ_OPERATION,params.slice(0,2));
+  if(result.rows.length!==1)throw Error('OPERATION_LEDGER_UNAVAILABLE');
+  const row=result.rows[0];validateOperationRow(row,input.fingerprint);return row;
+ };
+ const row=await read();
+ const proof=await verifyReceipt(Object.freeze({organizationId:params[0],operationId:params[1],fingerprint:params[2]}));
+ if(!proof||proof.businessConfirmed!==true||proof.auditConfirmed!==true||
+    proof.organizationId!==params[0]||proof.operationId!==params[1]||proof.fingerprint!==params[2]||
+    typeof proof.receiptId!=='string'||!proof.receiptId.trim()||proof.receiptId.length>240)
+  throw Error('RECONCILIATION_EVIDENCE_REQUIRED');
+ const receipt=proof.receiptId;
+ const confirm=(current:Record<string,unknown>)=>{
+  if(current.state!=='COMMITTED'||current.receipt_id!==receipt)throw Error('RECONCILIATION_CONFLICT');
+  return {decision:'REPLAY' as const,receiptId:receipt};
+ };
+ if(row.state==='COMMITTED')return confirm(row);
+ const result=await db.query(RECONCILE,[...params,receipt]);
+ if(result.rows.length>1)throw Error('OPERATION_LEDGER_INCONSISTENT');
+ if(result.rows.length===1){
+  validateOperationRow(result.rows[0],input.fingerprint);
+  return confirm(result.rows[0]);
+ }
+ // Concurrent recovery can only succeed with the identical durable receipt.
+ return confirm(await read());
+}

@@ -1,5 +1,5 @@
 import {nominalCents} from './financialReadConfirmation';
-import {confirmedCashHistory,confirmedCashDraft} from './cashDraftConfirmation';
+import {confirmedCashHistory,confirmedCashDraft,preliminaryCashBalance} from './cashDraftConfirmation';
 import React, { useState, useRef } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -25,7 +25,7 @@ export default function ArqueoPreliminar({sales, loading, error, branchId, singl
  const seen=new Set();
  let cash=0,uncertain=0,invalid=!Array.isArray(sales);
  for(const sale of sales||[]){
-  if(!sale.id||seen.has(sale.id)||sale.estado!=='pagada'||typeof sale.total!=='number'||!Number.isFinite(sale.total)||sale.total<0){invalid=true;continue;}
+  if(!sale?.id||seen.has(sale.id)||sale.estado!=='pagada'||typeof sale.total!=='number'||!Number.isFinite(sale.total)||sale.total<0){invalid=true;continue;}
   seen.add(sale.id);
   const cents=nominalCents(sale.total);
   if(cents===null){invalid=true;continue;}
@@ -34,9 +34,10 @@ export default function ArqueoPreliminar({sales, loading, error, branchId, singl
  }
  const values=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,money(v)]));
  const canCalculate=Object.values(values).every(v=>v!==null) && Number.isSafeInteger(cash) && !invalid && !error && !loading && !uncertain && !!branchId && singleDay;
- const expected=canCalculate?values.opening+cash+values.extra-values.withdrawals:null;
- const difference=expected!==null?values.counted-expected:null;
- const confirmed=expected!==null&&Number.isSafeInteger(expected)&&expected>=0&&Number.isSafeInteger(difference);
+ const balance=canCalculate?preliminaryCashBalance(values,cash):null;
+ const expected=balance?.expected??null;
+ const difference=balance?.difference??null;
+ const confirmed=balance!==null;
  return <Card className="border-slate-200">
  <CardHeader><CardTitle>Arqueo preliminar de efectivo</CardTitle><p className="text-sm text-slate-500">Simulación de conciliación por día y sucursal. Permite guardar declaraciones preliminares; no registra movimientos ni cierra caja.</p></CardHeader>
  <CardContent className="space-y-4">

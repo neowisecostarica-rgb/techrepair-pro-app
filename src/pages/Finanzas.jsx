@@ -40,6 +40,7 @@ import { useAuthContext } from '@/components/contexts/AuthContext';
 import FiltrosFinanzas from '@/components/finanzas/FiltrosFinanzas';
 import ResumenCobros from '@/components/finanzas/ResumenCobros';
 import ArqueoPreliminar from '@/components/finanzas/ArqueoPreliminar';
+import {confirmScopedPaidSales} from '@/components/finanzas/financialReadConfirmation';
 
 export default function Finanzas() {
   return (
@@ -129,8 +130,7 @@ function FinanzasContent() {
       else if (sucursalId) query.branch_id = sucursalId;
       const response = await base44.functions.invoke('operationalGateway', { operation: 'read', method: 'filter', entity: 'Venta', filter: query, sort: '-created_date', limit: 500 });
       const result = response?.data ?? response;
-      if (result?.error || result?.complete !== true || !Array.isArray(result?.records) || result.records.length >= 500) throw new Error('Historial de ventas incompleto o no confirmado');
-      const all = result.records;
+      const all = confirmScopedPaidSales(result,effectiveOrgId,branchIdFijo || sucursalId || null,500);
       return all.filter(v => {
         const d = new Date(v.created_date);
         const desde = new Date(fechaDesde + "T00:00:00");
@@ -219,7 +219,7 @@ function FinanzasContent() {
 
       {!validPeriod && fechaDesde && fechaHasta && <p role="alert">El rango de fechas no es válido.</p>}
       {validPeriod && effectiveOrgId && (!isBranchAdmin || branchIdFijo) && <ResumenCobros key={effectiveOrgId + ':' + (branchIdFijo || sucursalId || 'all')} sales={ventasPagadas} loading={loadingSales} error={salesError} onRetry={retrySales} />}
-      {validPeriod && effectiveOrgId && (!isBranchAdmin || branchIdFijo) && <ArqueoPreliminar key={effectiveOrgId + ':' + (branchIdFijo || sucursalId || 'all') + ':' + fechaDesde + ':' + fechaHasta} sales={ventasPagadas} loading={loadingSales} error={salesError} branchId={branchIdFijo || sucursalId} singleDay={fechaDesde === fechaHasta} orgId={effectiveOrgId} businessDate={fechaDesde} userId={user?.id} />}
+      {validPeriod && effectiveOrgId && (!isBranchAdmin || branchIdFijo) && <ArqueoPreliminar key={JSON.stringify([effectiveOrgId,user?.id,userAccount?.id,effectiveRole,branchIdFijo || sucursalId || null,fechaDesde,fechaHasta])} sales={ventasPagadas} loading={loadingSales} error={salesError} branchId={branchIdFijo || sucursalId} singleDay={fechaDesde === fechaHasta} orgId={effectiveOrgId} businessDate={fechaDesde} userId={user?.id} />}
       <p className="text-xs text-slate-500">Importes nominales; moneda histórica no certificada. Margen estimado con costos registrados o actuales, no utilidad contable.</p>
       {/* ── ERROR ── */}
       {isErrorMetrics && !isLoadingMetrics && (

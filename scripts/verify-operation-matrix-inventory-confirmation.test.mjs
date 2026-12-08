@@ -28,5 +28,5 @@ test('inventory requires explicit success and id',()=>{
 test('inventory update rejects mismatched response',()=>assert.throws(()=>confirmedInventory({data:{success:true,data:{id:'other'}}},'expected')));
 test('create/update and quick-create paths use confirmed responses',()=>{
  const s=readFileSync('src/pages/Inventario.jsx','utf8'),q=readFileSync('src/components/inventario/CrearProductoRapido.jsx','utf8');
- assert.match(s,/confirmedInventory\(res,id\)/);assert.match(s,/confirmedInventory\(res\)/);assert.match(q,/confirmedInventory\(res\)/);
+ assert.match(s,/confirmedInventory\(res,id,effectiveOrgId\)/);assert.match(s,/confirmedInventory\(res,null,effectiveOrgId\)/);assert.match(q,/confirmedInventory\(res,null,effectiveOrgId\)/);
 });

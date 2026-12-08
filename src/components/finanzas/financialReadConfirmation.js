@@ -29,3 +29,14 @@ export function confirmPersonalSales(result,orgId,limit){
  }
  return confirmSalesAmounts(result.records);
 }
+
+// Validate the whole response before applying date filters: malformed, duplicate
+// or foreign records must not disappear silently from a financial report.
+export function confirmScopedPaidSales(result,orgId,branchId,limit=500){
+ if(typeof orgId!=='string'||!orgId.trim()||!Number.isSafeInteger(limit)||limit<1||
+    (branchId!=null&&(typeof branchId!=='string'||!branchId.trim())))throw Error('SALES_SCOPE_UNCONFIRMED');
+ const rows=confirmPersonalSales(result,orgId,limit);
+ if(rows.some(row=>row.estado!=='pagada'||typeof row.branch_id!=='string'||!row.branch_id.trim()||
+   (branchId!=null&&row.branch_id!==branchId)))throw Error('SALES_SCOPE_UNCONFIRMED');
+ return rows;
+}

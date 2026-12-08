@@ -86,7 +86,7 @@ function InventarioContent() {
       const res = await base44.functions.invoke('createInventoryItem', {
         itemData: { ...data, organization_id: effectiveOrgId, foto_url: fotos[0] || null, galeria_fotos: fotos },
       });
-      return confirmedInventory(res);
+      return confirmedInventory(res,null,effectiveOrgId);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['inventario'] });
@@ -106,7 +106,7 @@ function InventarioContent() {
         id,
         updateData: { ...data, foto_url: fotos[0] || null, galeria_fotos: fotos },
       });
-      return confirmedInventory(res,id);
+      return confirmedInventory(res,id,effectiveOrgId);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['inventario'] });

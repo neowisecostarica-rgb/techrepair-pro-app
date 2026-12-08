@@ -42,7 +42,7 @@ export default function CrearProductoRapido({ open, onClose, codigoBarras, onPro
       const res = await base44.functions.invoke('createInventoryItem', {
         itemData: { ...data, organization_id: effectiveOrgId },
       });
-      return confirmedInventory(res);
+      return confirmedInventory(res,null,effectiveOrgId);
     },
     onSuccess: (producto) => {
       queryClient.invalidateQueries({ queryKey: ['inventario'] });

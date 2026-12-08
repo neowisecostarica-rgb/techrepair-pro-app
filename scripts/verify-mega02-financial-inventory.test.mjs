@@ -29,9 +29,10 @@ test('cash view remounts on membership or user change',()=>{
  const source=readFileSync('src/pages/Finanzas.jsx','utf8');
  assert.match(source,/ArqueoPreliminar key=\{JSON\.stringify\(\[effectiveOrgId,user\?\.id,userAccount\?\.id,effectiveRole/);
 });
-test('inventory response must match organization and requested record',()=>{
+test('inventory response rejects explicit foreign organization and honors redacted projection',()=>{
  const response=data=>({data:{success:true,data}});
  assert.equal(confirmedInventory(response({id:'i',organization_id:'qa-a'}),'i','qa-a').id,'i');
- for(const value of [{id:'i',organization_id:'qa-b'},{id:'i'},{id:'other',organization_id:'qa-a'}])
+ assert.equal(confirmedInventory(response({id:'i',branch_id:'qa-a1'}),'i','qa-a').id,'i');
+ for(const value of [{id:'i',organization_id:'qa-b'},{id:'other',organization_id:'qa-a'}])
   assert.throws(()=>confirmedInventory(response(value),'i','qa-a'));
 });

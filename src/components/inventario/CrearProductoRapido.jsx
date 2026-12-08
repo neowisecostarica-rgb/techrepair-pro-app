@@ -15,11 +15,11 @@ import { useAuthContext } from '../contexts/AuthContext';
 export default function CrearProductoRapido({ open, onClose, codigoBarras, onProductoCreado }) {
   const { t } = useI18n();
   const { toast } = useToast();
-  const { effectiveOrgId } = useAuthContext();
+  const { effectiveOrgId, user, userAccount, effectiveRole } = useAuthContext();
   const queryClient = useQueryClient();
 
   const { data: categorias = [], isLoading: loadingCategorias } = useQuery({
-    queryKey: ['categorias', effectiveOrgId],
+    queryKey: ['categorias', effectiveOrgId,user?.id,userAccount?.id,effectiveRole],
     queryFn: () => base44.entities.CategoriaInventario.filter({
       organization_id: effectiveOrgId,
       activo: true

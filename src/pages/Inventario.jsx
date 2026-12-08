@@ -48,7 +48,7 @@ function InventarioContent() {
   const [codigoInternoPreview, setCodigoInternoPreview] = useState('');
   const queryClient = useQueryClient();
   const { userAccount } = useUserAccount();
-  const { effectiveRole, effectiveOrgId } = useAuthContext();
+  const { effectiveRole, effectiveOrgId, user } = useAuthContext();
   const [organization, setOrganization] = useState(null);
 
   // Obtener nombre de organización para export
@@ -63,7 +63,7 @@ function InventarioContent() {
   // Never broaden a branch-scoped inventory query when the membership has no branch.
   const inventoryScopeReady = !!effectiveOrgId && (isOrgAdmin || !!userAccount?.branch_id);
   const { data: items = [], isError: inventoryReadError, isPending: inventoryReadPending, refetch: retryInventoryRead } = useQuery({
-    queryKey: ['inventario', userAccount?.organization_id, isOrgAdmin ? 'all' : userAccount?.branch_id],
+    queryKey: ['inventario', effectiveOrgId, isOrgAdmin ? 'all' : userAccount?.branch_id,user?.id,userAccount?.id,effectiveRole],
     queryFn: () => base44.entities.Inventario.filter({
       organization_id: effectiveOrgId,
       ...(!isOrgAdmin ? { branch_id: userAccount.branch_id } : {})
@@ -73,7 +73,7 @@ function InventarioContent() {
 
   // CARGAR CATEGORÍAS DINÁMICAS
   const { data: categorias = [] } = useQuery({
-    queryKey: ['categorias', effectiveOrgId],
+    queryKey: ['categorias', effectiveOrgId,user?.id,userAccount?.id,effectiveRole],
     queryFn: () => base44.entities.CategoriaInventario.filter({
       organization_id: effectiveOrgId,
       activo: true

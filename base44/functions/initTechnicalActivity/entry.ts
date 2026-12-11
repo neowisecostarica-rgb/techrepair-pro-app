@@ -1787,6 +1787,8 @@ async function releaseInitLock(base44, { orgId, workOrderId, lock }) {
 }
 Deno.serve(async (req) => {
   const base44 = createClientFromRequest(req);
+  // Once any mutation may have started, a transport error cannot prove rollback.
+  let writeAttempted = false;
   try {
     const runtimeUser = await base44.auth.me();
     if (!runtimeUser) {
@@ -1883,6 +1885,7 @@ Deno.serve(async (req) => {
       let gateInfo = null;
       if (motivo === "PENDIENTE_PAGO") {
         try {
+          writeAttempted = true;
           const { gate, created } = await ensurePendingGate(base44, {
             orgId,
             subjectId: orden_trabajo_id,
@@ -1935,6 +1938,7 @@ Deno.serve(async (req) => {
     const actividadesActivas = actividadesOT.filter((a) => a.estado === ESTADO_ACTIVO);
     const actividadMismoTecnico = actividadesActivas.find((a) => a.tecnico_id === efectiveTecnicoId);
     if (actividadMismoTecnico && estadoActualOT === "EN_REVISION") {
+      writeAttempted = true;
       let recoveredActivity = actividadMismoTecnico;
       if (confirmar_consumo_repuesto === true) {
         if (actividadMismoTecnico.inventario_id && actividadMismoTecnico.inventario_id !== inventario_id) {
@@ -2018,6 +2022,7 @@ Deno.serve(async (req) => {
       estado_ot: estadoOTPrevio,
       estado_atencion: ot.estado_atencion || null
     };
+    writeAttempted = true;
     const initLock = await acquireInitLock(base44, {
       ot,
       orgId,
@@ -2066,10 +2071,11 @@ Deno.serve(async (req) => {
         }
       } catch (createErr) {
         return Response.json({
-          error: `Fallo al crear ActividadTecnica: ${createErr.message}`,
-          codigo: "FALLO_CREAR_ACTIVIDAD",
-          paso_fallido: "crear_actividad"
-        }, { status: 500 });
+          error: "No se pudo confirmar la creación de la actividad técnica. Consultá el estado de la OT y la actividad antes de repetir.",
+          codigo: "TECHNICAL_START_UNCONFIRMED",
+          paso_fallido: "crear_actividad",
+          retryable: false
+        }, { status: 503 });
       }
       let transitionRecovered = false;
       if (necesitaTransicion) {
@@ -2242,7 +2248,24 @@ Deno.serve(async (req) => {
       }
     }
   } catch (error) {
-    console.error(`[initTechnicalActivity] Error no controlado: ${error.message}`);
-    return Response.json({ error: error.message }, { status: 500 });
+    const message = String(error?.message || "");
+    const rateLimited = /Rate limit exceeded:\s*entity_list\b/i.test(message) || (error?.response?.status ?? error?.status) === 429;
+    console.warn("[initTechnicalActivity] request failed", { write_attempted: writeAttempted, rate_limited: rateLimited });
+    if (writeAttempted) {
+      return Response.json({
+        error: "No se pudo confirmar el inicio técnico. Consultá la OT y la actividad antes de repetir.",
+        codigo: "TECHNICAL_START_UNCONFIRMED",
+        retryable: false
+      }, { status: 503 });
+    }
+    if (rateLimited) {
+      const retryAfter = Math.min(Math.max(Number(message.match(/Retry after\s+(\d+)s/i)?.[1]) || 60, 1), 120);
+      return Response.json({
+        error: "Servicio temporalmente saturado. Esperá antes de consultar nuevamente.",
+        codigo: "ENTITY_LIST_RATE_LIMITED",
+        retry_after_seconds: retryAfter
+      }, { status: 429, headers: { "Retry-After": String(retryAfter) } });
+    }
+    return Response.json({ error: "No se pudo iniciar la actividad técnica.", codigo: "TECHNICAL_START_FAILED" }, { status: 500 });
   }
 });

@@ -7,9 +7,10 @@ import { Badge } from '@/components/ui/badge';
  * Renderiza exactamente:
  * - 🟢 PAGADO
  * - 🔴 PENDIENTE
+ * - NO CONFIRMADO (lectura fallida o incompleta)
  * 
  * @param {Object} props
- * @param {"PAGADO"|"PENDIENTE"} props.status
+ * @param {"PAGADO"|"PENDIENTE"|"NO_CONFIRMADO"} props.status
  */
 export default function BadgeEstadoPago({ status }) {
   if (status === 'PAGADO') {
@@ -18,6 +19,10 @@ export default function BadgeEstadoPago({ status }) {
         🟢 PAGADO
       </Badge>
     );
+  }
+
+  if (status !== 'PENDIENTE') {
+    return <Badge variant="outline">NO CONFIRMADO</Badge>;
   }
 
   return (

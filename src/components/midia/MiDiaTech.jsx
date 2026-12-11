@@ -1,6 +1,6 @@
 import { confirmTechnicalActivity, selectActiveTechnicalActivity } from '@/components/ot/technicalActivityConfirmation';
 import { useI18n } from '@/i18n';
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
 import {readWorkshopRows} from '@/api/workshopRead';
@@ -39,8 +39,6 @@ import MensajesMotivacion from '@/components/tecnico/MensajesMotivacion';
 import ActividadActiva from '@/components/actividades/ActividadActiva';
 import { createPageUrl } from '../../utils';
 import { transicionarEstadoOT } from '@/components/ot/transicionarEstadoOT';
-import { obtenerEstadoPagoOT } from '@/components/ot/obtenerEstadoPagoOT';
-import BadgeEstadoPago from '@/components/ot/BadgeEstadoPago';
 import { retomarOrdenTrabajo } from '@/components/ot/retomarOrdenTrabajo';
 import { useToast } from '@/components/ui/use-toast';
 
@@ -87,8 +85,6 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
   const beginCommand=()=>{if(commandLock.current||reconciliationRequired||ordersError||activityError||ordersFetching||activityFetching)return false;commandLock.current=true;setTransicionEnCurso(true);return true;};
   const endCommand=()=>{commandLock.current=false;setTransicionEnCurso(false);};
   const reconcile=async()=>{setReconciliationRequired(true);await refreshTechnicalViews();};
-  const [estadosPago, setEstadosPago] = useState({});
-  const paymentRefreshRef = useRef({ key: '', at: 0 });
   const [pendingSwitchOT, setPendingSwitchOT] = useState(null);
   const [pendingPaymentOT, setPendingPaymentOT] = useState(null);
 
@@ -107,30 +103,13 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
 
   const { operational: ordenes, pending: ordenesPendientesConciliacion } = useMemo(() => partitionTechnicalOrders(assignedOrders), [assignedOrders]);
 
-  useEffect(() => {
-    if (ordenes.length > 0 && effectiveOrgId) {
-      const paymentKey = `${effectiveOrgId}:${ordenes.slice(0, 10).map((ot) => ot.id).join(',')}`;
-      const now = Date.now();
-      if (paymentRefreshRef.current.key === paymentKey && now - paymentRefreshRef.current.at < 3 * 60 * 1000) return;
-      paymentRefreshRef.current = { key: paymentKey, at: now };
-      const cargarEstados = async () => {
-        const nuevosEstados = {};
-        const otsLimitadas = ordenes.slice(0, 10);
-        for (const ot of otsLimitadas) {
-          try {
-            const estado = await obtenerEstadoPagoOT(ot.id, effectiveOrgId);
-            nuevosEstados[ot.id] = estado;
-          } catch (error) {
-            console.error(`Error cargando estado pago OT ${ot.id}:`, error);
-          }
-        }
-        setEstadosPago(nuevosEstados);
-      };
-      
-      const timer = setTimeout(cargarEstados, 300);
-      return () => clearTimeout(timer);
-    }
-  }, [ordenes, effectiveOrgId]);
+  // The technical panel consumes only the server-projected diagnostic gate.
+  // It must not query sales or infer unpaid status from a failed financial read.
+  const diagnosticLabel = order => order.diagnostico_habilitado === true
+    ? t('midiaTech.diagnosticEnabled','Diagnóstico habilitado')
+    : order.diagnostico_habilitado === false
+      ? t('midiaTech.diagnosticNotEnabled','Diagnóstico no habilitado')
+      : t('midiaTech.diagnosticUnconfirmed','Diagnóstico no confirmado');
 
   const { data: diagnosticos = [] } = useQuery({
     queryKey: ['diagnosticos', effectiveOrgId, user?.id, userAccount?.id, userAccount?.branch_id, effectiveRole],
@@ -471,9 +450,7 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
                     <Badge className="bg-red-100 text-red-700 border-0">
                       {ordenActiva.estado}
                     </Badge>
-                    {estadosPago[ordenActiva.id] && (
-                      <BadgeEstadoPago status={estadosPago[ordenActiva.id].status} />
-                    )}
+                    <Badge variant="outline">{diagnosticLabel(ordenActiva)}</Badge>
                     <Badge className={`${
                       ordenActiva.prioridad === 'urgente' ? 'bg-red-100 text-red-700' :
                       ordenActiva.prioridad === 'high' ? 'bg-orange-100 text-orange-700' :
@@ -510,11 +487,11 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
                     </Button>
                   )}
 
-                  {/* Acciones posteriores — requieren pago confirmado */}
-                  {estadosPago[ordenActiva.id]?.status === 'PENDIENTE' && effectiveRole === 'TECHNICIAN' ? (
+                  {/* Acciones posteriores — requieren habilitación técnica confirmada */}
+                  {ordenActiva.diagnostico_habilitado !== true && effectiveRole === 'TECHNICIAN' ? (
                     ordenActiva.estado !== 'ASIGNADA' && (
                       <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
-                        ⏸️ Pendiente de pago — Contacta a administración
+                        {t('midiaTech.diagnosticGateBlocked','Diagnóstico no habilitado o no confirmado — Contacta a administración')}
                       </div>
                     )
                   ) : (
@@ -637,9 +614,7 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
                       <Badge className="bg-emerald-100 text-emerald-700 border-0">
                         {orden.estado}
                       </Badge>
-                      {estadosPago[orden.id] && (
-                        <BadgeEstadoPago status={estadosPago[orden.id].status} />
-                      )}
+                      <Badge variant="outline">{diagnosticLabel(orden)}</Badge>
                       <Badge className={`${
                         orden.prioridad === 'urgente' ? 'bg-red-100 text-red-700' :
                         orden.prioridad === 'high' ? 'bg-orange-100 text-orange-700' :
@@ -769,9 +744,7 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
                       <Badge className="bg-slate-100 text-slate-700 border-0">
                         {orden.estado}
                       </Badge>
-                      {estadosPago[orden.id] && (
-                        <BadgeEstadoPago status={estadosPago[orden.id].status} />
-                      )}
+                      <Badge variant="outline">{diagnosticLabel(orden)}</Badge>
                       <Badge className={`${
                         orden.prioridad === 'urgente' ? 'bg-red-100 text-red-700' :
                         orden.prioridad === 'high' ? 'bg-orange-100 text-orange-700' :
@@ -798,9 +771,9 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
                   </div>
 
                   <div className="flex flex-col gap-2">
-                    {estadosPago[orden.id]?.status === 'sin_pago' && effectiveRole === 'TECHNICIAN' ? (
+                    {orden.diagnostico_habilitado !== true && effectiveRole === 'TECHNICIAN' ? (
                       <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
-                        ⏸️ Pendiente de pago — Contacta a administración
+                        {t('midiaTech.diagnosticGateBlocked','Diagnóstico no habilitado o no confirmado — Contacta a administración')}
                       </div>
                     ) : (
                       <>

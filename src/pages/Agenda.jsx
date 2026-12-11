@@ -1,5 +1,5 @@
 import { useI18n } from '@/i18n';
-import { formatLongDate } from '@/i18n/format';
+import { formatLongDate, localCalendarDate } from '@/i18n/format';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
@@ -102,7 +102,7 @@ function AgendaContent() {
   const { toast } = useToast();
   const [showModal, setShowModal] = useState(false);
   const [editingCita, setEditingCita] = useState(null);
-  const [fechaFiltro, setFechaFiltro] = useState(new Date().toISOString().split('T')[0]);
+  const [fechaFiltro, setFechaFiltro] = useState(() => localCalendarDate());
   const [validando, setValidando] = useState(false);
   const [tipoSeleccionado, setTipoSeleccionado] = useState('');
   const [clienteSeleccionado, setClienteSeleccionado] = useState('');

@@ -102,7 +102,7 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
     enabled: !!user?.id && !!effectiveOrgId,
     refetchInterval: 60 * 1000,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 
   const { operational: ordenes, pending: ordenesPendientesConciliacion } = useMemo(() => partitionTechnicalOrders(assignedOrders), [assignedOrders]);
@@ -133,25 +133,33 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
   }, [ordenes, effectiveOrgId]);
 
   const { data: diagnosticos = [] } = useQuery({
-    queryKey: ['diagnosticos', effectiveOrgId],
+    queryKey: ['diagnosticos', effectiveOrgId, user?.id, userAccount?.id, userAccount?.branch_id, effectiveRole],
     queryFn: () => base44.entities.DiagnosticoTecnico.filter({
       organization_id: effectiveOrgId
     }, '-created_date', 200),
-    enabled: !!effectiveOrgId,
+    enabled: !!effectiveOrgId && !!user?.id,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 
+  // Mirror the gateway's customer read policy; never load or display cached customer PII for TECHNICIAN.
+  const canReadCustomer = ['ORG_ADMIN','BRANCH_ADMIN','SALES','CUSTOMER_SERVICE'].includes(effectiveRole);
   const { data: clientes = [] } = useQuery({
-    queryKey: ['clientes', effectiveOrgId],
+    queryKey: ['clientes', effectiveOrgId, user?.id, userAccount?.id, userAccount?.branch_id, effectiveRole],
     queryFn: () => base44.entities.Cliente.filter({
       organization_id: effectiveOrgId
     }, '-created_date', 200),
-    enabled: !!effectiveOrgId,
+    enabled: !!effectiveOrgId && !!user?.id && canReadCustomer,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 
   const { data: equipos = [] } = useQuery({
-    queryKey: ['equipos', effectiveOrgId],
+    queryKey: ['equipos', effectiveOrgId, user?.id, userAccount?.id, userAccount?.branch_id, effectiveRole],
     queryFn: () => base44.entities.Equipo.filter({ organization_id: effectiveOrgId }, '-created_date', 200),
-    enabled: !!effectiveOrgId,
+    enabled: !!effectiveOrgId && !!user?.id,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 
   const { data: actividadActiva, isError: activityError, isFetching: activityFetching, refetch: refetchActivity } = useQuery({
@@ -199,6 +207,7 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
   };
 
   const getClienteName = (clienteId) => {
+    if (!canReadCustomer) return t('workOrders.customerRestricted','Datos del cliente reservados');
     const cliente = clientes.find(c => c.id === clienteId);
     return cliente?.nombre_completo || t('workOrders.unidentifiedClient','Cliente sin identificar');
   };

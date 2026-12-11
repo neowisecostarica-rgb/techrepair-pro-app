@@ -164,7 +164,7 @@ function getUserDataField(user, field) {
   return user?.data?.[field] ?? user?.[field] ?? null;
 }
 function isCanonicalSuperAdmin(user) {
-  return user?.role === "admin";
+  return user?.role === "admin" && getUserDataField(user, "is_super_admin") === true;
 }
 async function loadActiveOrganization(base44, organizationId) {
   if (!organizationId) return null;
@@ -196,11 +196,12 @@ async function loadCanonicalMemberships(base44, user) {
 }
 async function resolveIdentitySnapshot(base44, user) {
   if (!user?.id) return { ok: false, status: 401, error: "No autenticado" };
-  const isSuperAdmin = isCanonicalSuperAdmin(user);
-  const memberships = isSuperAdmin ? [] : await loadCanonicalMemberships(base44, user);
+  // Same canonical authority as base44/functions/_shared/userAuthorization.ts.
+  const memberships = await loadCanonicalMemberships(base44, user);
   const activeMemberships = memberships.filter(
     (account) => account.user_id === user.id && account.organization_id && isCanonicalActiveUserAccount(account)
   );
+  const isSuperAdmin = isCanonicalSuperAdmin(user) && activeMemberships.length === 0;
   const pendingInvitations = memberships.filter(
     (account) => account.user_email === user.email && account.organization_id && account.status === "invited" && (!account.user_id || account.user_id === user.id)
   );

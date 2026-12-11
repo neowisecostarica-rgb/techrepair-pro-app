@@ -102,6 +102,8 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
   });
 
   const { operational: ordenes, pending: ordenesPendientesConciliacion } = useMemo(() => partitionTechnicalOrders(assignedOrders), [assignedOrders]);
+  const ordenActiva = ordenes.find(o => o.estado_atencion === 'ACTIVO');
+  const assignedEquipmentIds = useMemo(() => [...new Set(assignedOrders.map(order => order.equipo_id).filter(Boolean))].sort(), [assignedOrders]);
 
   // The technical panel consumes only the server-projected diagnostic gate.
   // It must not query sales or infer unpaid status from a failed financial read.
@@ -112,11 +114,11 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
       : t('midiaTech.diagnosticUnconfirmed','Diagnóstico no confirmado');
 
   const { data: diagnosticos = [] } = useQuery({
-    queryKey: ['diagnosticos', effectiveOrgId, user?.id, userAccount?.id, userAccount?.branch_id, effectiveRole],
+    queryKey: ['diagnosticos', effectiveOrgId, user?.id, userAccount?.id, userAccount?.branch_id, effectiveRole, ordenActiva?.id],
     queryFn: () => base44.entities.DiagnosticoTecnico.filter({
-      organization_id: effectiveOrgId
+      organization_id: effectiveOrgId, orden_trabajo_id: ordenActiva.id
     }, '-created_date', 200),
-    enabled: !!effectiveOrgId && !!user?.id,
+    enabled: !!effectiveOrgId && !!user?.id && !!ordenActiva?.id,
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -134,9 +136,9 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
   });
 
   const { data: equipos = [] } = useQuery({
-    queryKey: ['equipos', effectiveOrgId, user?.id, userAccount?.id, userAccount?.branch_id, effectiveRole],
-    queryFn: () => base44.entities.Equipo.filter({ organization_id: effectiveOrgId }, '-created_date', 200),
-    enabled: !!effectiveOrgId && !!user?.id,
+    queryKey: ['equipos', effectiveOrgId, user?.id, userAccount?.id, userAccount?.branch_id, effectiveRole, assignedEquipmentIds],
+    queryFn: () => base44.entities.Equipo.filter({ organization_id: effectiveOrgId, id: { $in: assignedEquipmentIds } }, '-created_date', 500),
+    enabled: !!effectiveOrgId && !!user?.id && assignedEquipmentIds.length > 0,
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -149,7 +151,6 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
     retry: false
   });
 
-  const ordenActiva = ordenes.find(o => o.estado_atencion === 'ACTIVO');
   const ordenesPausadas = ordenes
     .filter(o => o.estado_atencion === 'PAUSADO')
     .sort((a, b) => {
@@ -397,7 +398,7 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
           </div>
           <ActividadActiva 
             actividad={actividadActiva} 
-            onUpdated={() => queryClient.invalidateQueries({ queryKey: ['actividad_activa'] })}
+            onUpdated={refreshTechnicalViews}
           />
         </div>
       )}

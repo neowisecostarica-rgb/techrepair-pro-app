@@ -8,6 +8,7 @@
     "build": "vite build",
     "lint": "eslint . --quiet",
     "lint:fix": "eslint . --fix",
+    "test:recovery": "node scripts/verify-auth-backpressure.mjs && node scripts/verify-trp-recovery-gateways.mjs && node scripts/verify-technical-start-recovery.mjs && node scripts/verify-agenda-civil-dates.mjs && node scripts/verify-technical-queue-visibility.mjs && node scripts/verify-recovery-bundled-identity.mjs && node scripts/verify-inventory-write-confirmation.mjs && node scripts/verify-technical-dashboard-query-scope.mjs",
     "test:assignment": "tsx scripts/verify-assignment-contract.mjs",
     "test:atomic-reception": "tsx scripts/verify-atomic-reception-contract.mjs",
     "test:smart-intake": "tsx scripts/verify-smart-intake-contract.mjs",

@@ -1739,22 +1739,34 @@ Deno.serve(async (req) => {
         movements: [{ inventoryId: created.id, movementType: "INITIAL_BALANCE", quantity: initialQuantity }]
       });
     } catch (error) {
-      const [current] = await base44.asServiceRole.entities.Inventario.filter({ id: created.id, organization_id: orgId }, '-created_date', 1).catch(() => []);
-      const ledger = await base44.asServiceRole.entities.InventarioHistorial.filter({
-        organization_id: orgId,
-        operation_key: initialOperationKey
-      }, "-effective_at", 2).catch(() => []);
-      if (current?.last_inventory_operation_key === initialOperationKey && ledger?.length === 1) {
-        return Response.json({ success: true, data: projectInventoryAdmin(current), recovered: true }, { status: 201 });
-      }
-      if (current && Number(current.cantidad_disponible || 0) === 0 && Number(current.cantidad_reservada || 0) === 0 && ledger?.length === 0) {
-        await base44.asServiceRole.entities.Inventario.delete(created.id).catch(() => null);
-      }
-      const status = error instanceof InventoryCommandError ? error.status : 500;
-      return Response.json({ error: error.message, code: error.code || "INVENTORY_INITIAL_BALANCE_FAILED" }, { status });
+      // A failed movement may have written stock, ledger or audit data. Preserve
+      // the catalog row for controlled reconciliation; never infer an empty ledger.
+      console.warn("[createInventoryItem] initial balance not confirmed");
+      return Response.json({
+        error: "Producto registrado, pero saldo inicial o auditoría sin confirmar. Consultá inventario antes de repetir.",
+        code: "INVENTORY_WRITE_UNCONFIRMED",
+        inventory_id: created.id,
+        retryable: false
+      }, { status: 503 });
     }
-    const [reloaded] = await base44.asServiceRole.entities.Inventario.filter({ id: created.id, organization_id: orgId }, '-created_date', 1).catch(() => []);
-    finalItem = reloaded || { ...created, cantidad_disponible: initialQuantity, cantidad_reservada: 0 };
+    let reloaded;
+    try {
+      const rows = await base44.asServiceRole.entities.Inventario.filter({ id: created.id, organization_id: orgId }, '-created_date', 2);
+      if (Array.isArray(rows) && rows.length === 1) reloaded = rows[0];
+    } catch {
+      // Missing confirmation is not a zero balance and not a successful read.
+    }
+    if (!reloaded || reloaded.id !== created.id || reloaded.organization_id !== orgId ||
+        reloaded.branch_id !== branch.branchId || reloaded.last_inventory_operation_key !== initialOperationKey ||
+        Number(reloaded.cantidad_disponible) !== initialQuantity || Number(reloaded.cantidad_reservada) !== 0) {
+      return Response.json({
+        error: "Saldo inicial no confirmado. Consultá inventario antes de repetir.",
+        code: "INVENTORY_WRITE_UNCONFIRMED",
+        inventory_id: created.id,
+        retryable: false
+      }, { status: 503 });
+    }
+    finalItem = reloaded;
   }
   return Response.json({ success: true, data: projectInventoryAdmin(finalItem) }, { status: 201 });
 });

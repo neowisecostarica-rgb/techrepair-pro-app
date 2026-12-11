@@ -4,6 +4,8 @@ import { resolveAuthorizedBranch } from './_shared/operationalAuthorization.ts';
 import { projectOperationalReadResult } from './_shared/dataProjections.ts';
 
 Deno.serve(async (req) => {
+  // A transport failure during create may leave a persisted row. Never tell the UI it is safe to retry blindly.
+  let writeAttempted = false;
   try {
     const base44 = createClientFromRequest(req);
     const user = await base44.auth.me();
@@ -48,9 +50,7 @@ Deno.serve(async (req) => {
       }, { status: 409 });
     }
 
-    console.log('[createClient] Iniciando creación de cliente', { orgId, nombre_completo, identificacion });
-
-    console.log('[createClient] Enviando a entity.create...');
+    writeAttempted = true;
     const cliente = await base44.asServiceRole.entities.Cliente.create({
       organization_id: orgId,
       ...(branchAuthorization.branchId ? { branch_id: branchAuthorization.branchId } : {}),
@@ -76,7 +76,7 @@ Deno.serve(async (req) => {
       );
       const original = sorted[0];
       if (original.id !== cliente.id) {
-        await base44.asServiceRole.entities.Cliente.delete(cliente.id).catch(() => {});
+        await base44.asServiceRole.entities.Cliente.delete(cliente.id);
         console.log('[createClient] Race condition detected; deleted duplicate', { id: cliente.id, original: original.id });
         return Response.json(projectOperationalReadResult('Cliente', original, authorization));
       }
@@ -85,7 +85,25 @@ Deno.serve(async (req) => {
     console.log('[createClient] Cliente creado exitosamente', { id: cliente.id });
     return Response.json(projectOperationalReadResult('Cliente', cliente, authorization));
   } catch (error) {
-    console.error('[createClient] ERROR en catch:', error.message, error.stack || '');
-    return Response.json({ error: error.message }, { status: 500 });
+    const message = String(error?.message || '');
+    const rateLimited = /Rate limit exceeded:\s*entity_list\b/i.test(message) || (error?.response?.status ?? error?.status) === 429;
+    // Log only technical state, never customer identifiers or SDK error bodies.
+    console.warn('[createClient] request failed', { write_attempted: writeAttempted, rate_limited: rateLimited });
+    if (writeAttempted) {
+      return Response.json({
+        error: 'No se pudo confirmar el resultado del guardado. Busca el cliente por identificación antes de volver a crearlo; si hay registros duplicados, contacta a administración.',
+        code: 'CLIENT_WRITE_UNCONFIRMED',
+        retryable: false,
+      }, { status: 503 });
+    }
+    if (rateLimited) {
+      const retryAfter = Math.min(Math.max(Number(message.match(/Retry after\s+(\d+)s/i)?.[1]) || 60, 1), 120);
+      return Response.json({
+        error: 'Servicio temporalmente saturado. Espera antes de volver a intentar.',
+        code: 'ENTITY_LIST_RATE_LIMITED',
+        retry_after_seconds: retryAfter,
+      }, { status: 429, headers: { 'Retry-After': String(retryAfter) } });
+    }
+    return Response.json({ error: 'No se pudo crear el cliente.', code: 'CLIENT_CREATE_FAILED' }, { status: 500 });
   }
 });

@@ -119,11 +119,14 @@ export function AuthProvider({ children }) {
   // con la identidad que TRP tiene cargada y reconstruimos autoridad si cambió.
   useEffect(() => {
     let disposed = false;
+    let reconciling = false;
 
     const reconcileNativeSession = async () => {
-      if (disposed || isLoadingRef.current) return;
+      if (disposed || isLoadingRef.current || reconciling) return;
+      reconciling = true;
       try {
         const sessionUser = await base44.auth.me();
+        if (disposed) return;
         const sessionUserId = sessionUser?.id || null;
         if (sessionUserId !== lastSessionUserIdRef.current) {
           // A native Base44 identity switch must never inherit cached tenant data
@@ -144,6 +147,8 @@ export function AuthProvider({ children }) {
           isLoadingRef.current = false;
           await loadAuthData();
         }
+      } finally {
+        reconciling = false;
       }
     };
 
@@ -242,7 +247,8 @@ export function AuthProvider({ children }) {
     beginImpersonation,
     finishImpersonation,
     refreshAuth,
-    reloadAuth: refreshAuth,
+    // UI retry must respect in-flight and rate-limit guards; explicit identity transitions use refreshAuth.
+    reloadAuth: loadAuthData,
   }), [
     user,
     userAccount,

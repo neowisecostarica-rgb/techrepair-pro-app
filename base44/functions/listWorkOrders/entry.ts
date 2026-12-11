@@ -31,7 +31,8 @@ Deno.serve(async (req) => {
     const ordenesPage = await base44.asServiceRole.entities.OrdenTrabajo.filter(workOrderFilter, '-created_date', pageSize + 1);
     const hasMore = (ordenesPage || []).length > pageSize;
     const ordenes = (ordenesPage || []).slice(0, pageSize);
-    const clienteIds = [...new Set(ordenes.map(o => o.cliente_id).filter(Boolean))];
+    // The technician projection never consumes customer data: do not spend quota reading it.
+    const clienteIds = authorization.role === 'TECHNICIAN' ? [] : [...new Set(ordenes.map(o => o.cliente_id).filter(Boolean))];
     const equipoIds = [...new Set(ordenes.map(o => o.equipo_id).filter(Boolean))];
     const [clientes, equipos] = await Promise.all([
       clienteIds.length ? base44.asServiceRole.entities.Cliente.filter({ organization_id: orgId, id: { $in: clienteIds } }, '-created_date', clienteIds.length) : [],

@@ -1,6 +1,6 @@
 import { confirmTechnicalActivity, selectActiveTechnicalActivity } from '@/components/ot/technicalActivityConfirmation';
 import { useI18n } from '@/i18n';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
 import {readWorkshopRows} from '@/api/workshopRead';
@@ -44,6 +44,25 @@ import BadgeEstadoPago from '@/components/ot/BadgeEstadoPago';
 import { retomarOrdenTrabajo } from '@/components/ot/retomarOrdenTrabajo';
 import { useToast } from '@/components/ui/use-toast';
 
+// Keep incomplete legacy assignments visible without granting any new technical command.
+function partitionTechnicalOrders(rows) {
+  const operational = [];
+  const pending = [];
+  for (const order of rows) {
+    if (order.estado === 'EN_COLA_REVISION') {
+      pending.push({ order, reason: 'Asignación pendiente de completar' });
+      continue;
+    }
+    if (!['ASIGNADA','EN_REVISION','EN_REPARACION','PRUEBAS'].includes(order.estado)) continue;
+    const attention = order.estado_atencion;
+    const ready = ['ACTIVO','PAUSADO','ESPERANDO'].includes(attention)
+      || (!attention && (order.estado !== 'EN_REVISION' || (order.diagnostico_habilitado === true && !!order.revision_venta_id)));
+    if (ready) operational.push(order);
+    else pending.push({ order, reason: 'Verificar estado de atención y autorización de revisión con administración' });
+  }
+  return { operational, pending };
+}
+
 export default function MiDiaTech({ user, userAccount, effectiveOrgId, effectiveRole }) {
   const { t } = useI18n();
   const { toast } = useToast();
@@ -76,15 +95,17 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
   // SOT v1: Hoy es la bandeja de ejecución técnica pura.
   // Estados válidos: ASIGNADA, EN_REVISION, EN_REPARACION, PRUEBAS.
   // DIAGNOSTICADA, APROBADA, FINALIZADA, ENTREGADA, CANCELADA → fuera de Hoy.
-  const { data: ordenes = [], isError: ordersError, isFetching: ordersFetching, refetch: refetchOrders } = useQuery({
+  const { data: assignedOrders = [], isError: ordersError, isFetching: ordersFetching, refetch: refetchOrders } = useQuery({
     queryKey: ['mis-ordenes', user?.id, effectiveOrgId,userAccount?.id,userAccount?.branch_id],
-    queryFn: async()=> (await readWorkshopRows((name,payload)=>base44.functions.invoke(name,payload),'OrdenTrabajo',effectiveOrgId,{tecnico_asignado_id:user.id})).filter(o=>['ASIGNADA','EN_REVISION','EN_REPARACION','PRUEBAS'].includes(o.estado)),
+    queryFn: async()=> readWorkshopRows((name,payload)=>base44.functions.invoke(name,payload),'OrdenTrabajo',effectiveOrgId,{tecnico_asignado_id:user.id}),
     retry:false,
     enabled: !!user?.id && !!effectiveOrgId,
     refetchInterval: 60 * 1000,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
+
+  const { operational: ordenes, pending: ordenesPendientesConciliacion } = useMemo(() => partitionTechnicalOrders(assignedOrders), [assignedOrders]);
 
   useEffect(() => {
     if (ordenes.length > 0 && effectiveOrgId) {
@@ -112,25 +133,33 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
   }, [ordenes, effectiveOrgId]);
 
   const { data: diagnosticos = [] } = useQuery({
-    queryKey: ['diagnosticos', effectiveOrgId],
+    queryKey: ['diagnosticos', effectiveOrgId, user?.id, userAccount?.id, userAccount?.branch_id, effectiveRole],
     queryFn: () => base44.entities.DiagnosticoTecnico.filter({
       organization_id: effectiveOrgId
     }, '-created_date', 200),
-    enabled: !!effectiveOrgId,
+    enabled: !!effectiveOrgId && !!user?.id,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 
+  // Mirror the gateway's customer read policy; never load or display cached customer PII for TECHNICIAN.
+  const canReadCustomer = ['ORG_ADMIN','BRANCH_ADMIN','SALES','CUSTOMER_SERVICE'].includes(effectiveRole);
   const { data: clientes = [] } = useQuery({
-    queryKey: ['clientes', effectiveOrgId],
+    queryKey: ['clientes', effectiveOrgId, user?.id, userAccount?.id, userAccount?.branch_id, effectiveRole],
     queryFn: () => base44.entities.Cliente.filter({
       organization_id: effectiveOrgId
     }, '-created_date', 200),
-    enabled: !!effectiveOrgId,
+    enabled: !!effectiveOrgId && !!user?.id && canReadCustomer,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 
   const { data: equipos = [] } = useQuery({
-    queryKey: ['equipos', effectiveOrgId],
+    queryKey: ['equipos', effectiveOrgId, user?.id, userAccount?.id, userAccount?.branch_id, effectiveRole],
     queryFn: () => base44.entities.Equipo.filter({ organization_id: effectiveOrgId }, '-created_date', 200),
-    enabled: !!effectiveOrgId,
+    enabled: !!effectiveOrgId && !!user?.id,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 
   const { data: actividadActiva, isError: activityError, isFetching: activityFetching, refetch: refetchActivity } = useQuery({
@@ -178,6 +207,7 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
   };
 
   const getClienteName = (clienteId) => {
+    if (!canReadCustomer) return t('workOrders.customerRestricted','Datos del cliente reservados');
     const cliente = clientes.find(c => c.id === clienteId);
     return cliente?.nombre_completo || t('workOrders.unidentifiedClient','Cliente sin identificar');
   };
@@ -391,6 +421,20 @@ export default function MiDiaTech({ user, userAccount, effectiveOrgId, effective
             onUpdated={() => queryClient.invalidateQueries({ queryKey: ['actividad_activa'] })}
           />
         </div>
+      )}
+
+      {/* Read-only visibility for assigned OTs excluded from the technical execution queue. */}
+      {!ordersError && ordenesPendientesConciliacion.length > 0 && (
+        <section aria-label="Órdenes asignadas pendientes de conciliación" className="rounded-lg border border-amber-200 bg-amber-50 p-4 space-y-3">
+          <h2 className="font-semibold text-amber-900">Órdenes asignadas pendientes de conciliación ({ordenesPendientesConciliacion.length})</h2>
+          <p className="text-sm text-amber-900">Estas órdenes están asignadas a tu usuario, pero requieren verificación de administración o ventas antes de iniciar trabajo técnico.</p>
+          {ordenesPendientesConciliacion.map(({order, reason}) => (
+            <div key={order.id} className="rounded-md bg-white border border-amber-200 p-3">
+              <p className="font-medium">{order.codigo_ot || order.id} · {order.estado}</p>
+              <p className="text-sm text-slate-600">{reason}</p>
+            </div>
+          ))}
+        </section>
       )}
 
       {/* Sección ACTIVO */}

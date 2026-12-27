@@ -69,8 +69,10 @@ for (const dir of fnDirs) {
     errors.push(`[${dir}] manifest.name ("${manifest.name}") !== directory name ("${dir}")`);
   }
 
-  if (manifest.entry !== 'entry.ts') {
-    errors.push(`[${dir}] manifest.entry ("${manifest.entry}") !== "entry.ts"`);
+  // Both are valid: entry.ts is the authored source; bundle.ts is the self-contained
+  // build used where _shared imports cannot be resolved at deploy time.
+  if (manifest.entry !== 'entry.ts' && manifest.entry !== 'bundle.ts') {
+    errors.push(`[${dir}] manifest.entry ("${manifest.entry}") must be "entry.ts" or "bundle.ts"`);
   }
 }
 

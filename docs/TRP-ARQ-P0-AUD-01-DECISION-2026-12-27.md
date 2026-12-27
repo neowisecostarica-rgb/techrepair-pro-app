@@ -137,3 +137,28 @@ Vía compatible: asignar a Compu Store el paquete cuyas capacidades cubren su op
 2. Ratificación comercial para Compu Store y para activar `limitsEnforced` en algún momento.
 
 Sin ambas, el desarrollo continúa en todos los módulos independientes y P0-AUD-01 se mantiene como bloqueo explícito de certificación.
+
+---
+
+## 8. Cuestión pendiente registrada: la "clave única en ambos almacenes" no es una restricción única
+
+**Contradicción abierta.** El modelo híbrido propuesto en §3 habla de una clave de operación única "en ambos lados". En Postgres esa clave es una **restricción real de unicidad**. En Base44 **no existe tal restricción**: la documentación confirma que `unique_fields` se ignora y que verificar antes de crear **no elimina duplicados**. Por tanto la expresión "clave única en ambos almacenes" es incorrecta y no debe usarse en la especificación definitiva.
+
+**Lo que realmente se garantiza, y lo que no:**
+
+| | Postgres | Base44 |
+| --- | --- | --- |
+| Unicidad de la clave | Garantizada por el motor | **No garantizada** |
+| Efecto de un reintento | Devuelve el resultado previo | Puede crear un segundo registro |
+| Detección de duplicado | Inmediata y determinista | Solo a posteriori, por consulta |
+
+**Consecuencia arquitectónica:** la idempotencia no puede residir en Base44. Debe residir **solo** en Postgres, y Base44 debe tratarse como almacén **no idempotente**. Un reintento seguro consiste en: consultar el ledger por la clave → si existe, reconciliar la proyección en lugar de crearla.
+
+**La solución futura deberá demostrar, con prueba ejecutable y no por argumento:**
+
+1. **Consistencia** — toda proyección Base44 es derivable del ledger.
+2. **Reconciliación** — un duplicado introducido por reintento es detectado y colapsado, no ignorado.
+3. **Recuperación** — una caída entre commit y proyección deja un estado reparable con la misma clave.
+4. **Idempotencia** — N reintentos producen un solo efecto comercial.
+
+**No se asume** que la atomicidad de Postgres se extienda a Base44. Se asume lo contrario: el límite entre ambos almacenes es un punto de fallo, y el diseño debe sobrevivir a él.

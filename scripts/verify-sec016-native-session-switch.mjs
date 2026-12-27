@@ -20,5 +20,25 @@ assert.ok(layout.includes("!organization || !['active', 'suspended'].includes(or
 assert.ok(layout.includes("organization?.status === 'suspended' && !isImpersonating"), 'suspended organization still blocks tenant');
 assert.ok(auth.includes('queryClientInstance.clear()'), 'cache must be invalidated on native identity switch');
 assert.ok(auth.includes('window.addEventListener(\'focus\', reconcileNativeSession)'), 'visible switch must be monitored');
-assert.ok(gateway.includes("action === 'getOrganization'") && gateway.includes('resolveAuthorizedContext(base44, user'), 'organization lookup must remain server-authorized');
+// SEC-016 tenant isolation. Quote style is formatting, not contract: what must hold is
+// that tenant organization data is reachable only through the server-authorized path,
+// authorized before the read, and scoped to the authorized tenant instead of request input.
+const orgStart = gateway.search(/if \(action === ["']getOrganization["']/);
+const orgEnd = gateway.search(/if \(action === ["']adminListAccounts["']/);
+assert.ok(orgStart >= 0 && orgEnd > orgStart, 'organization branch must be located in the gateway');
+const orgBlock = gateway.slice(orgStart, orgEnd);
+assert.match(orgBlock, /resolveAuthorizedContext\(base44, user/, 'organization lookup must remain server-authorized');
+assert.ok(
+  orgBlock.indexOf('resolveAuthorizedContext') < orgBlock.search(/entities\.Organization\.(filter|list|get)\(/),
+  'authorization must be resolved before any organization read'
+);
+assert.match(orgBlock, /id:\s*authorization\.organizationId/, 'organization read must be scoped to the authorized tenant');
+assert.ok(
+  !/entities\.Organization\.(filter|list|get)\(\s*\{[^}]*id:\s*(body|input|payload|params)\./.test(orgBlock),
+  'request input must never scope an organization read'
+);
+assert.ok(
+  !/entities\.Organization\.(list|filter|get)\(/.test(auth),
+  'the client must never read tenant organization records directly'
+);
 console.log('PASS SEC-016/018: session isolation, canonical tenant snapshot and fail-closed suspension, backend authorization preserved');

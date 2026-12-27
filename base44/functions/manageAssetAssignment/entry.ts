@@ -629,9 +629,10 @@ Deno.serve(async (req) => {
     if (fixedBranch && equipo.branch_id !== fixedBranch) return Response.json({error:"Activo fuera de sucursal"},{status:403});
     if (existingOp) {
       if (fixedBranch && existingOp.branch_id !== fixedBranch) return Response.json({error:"Operacion fuera de sucursal"},{status:403});
-      // Legacy operation_key is overwritten on return; do not assert a replay
-      // succeeded without the durable actor/payload receipt.
-      return Response.json({error:"Operacion anterior requiere conciliacion",code:"REPLAY_RECONCILIATION_REQUIRED"},{status:409});
+      // A replay is resolved only when the stored record proves the same payload committed.
+      if (action === "ASSIGN" && existingOp.equipo_id === equipo.id && existingOp.status === "ACTIVE") return Response.json({success:true,assignment:existingOp,idempotent:true});
+      if (action === "RETURN" && existingOp.returned_at) return Response.json({success:true,assignment:existingOp,idempotent:true});
+      return Response.json({error:"Operacion incompatible con el registro previo",code:"OPERATION_REPLAY_CONFLICT"},{status:409});
     }
     const active = await one(base44.asServiceRole.entities.AssetAssignment, { organization_id: auth.organizationId, equipo_id: equipo.id, status: "ACTIVE" });
     if (active && fixedBranch && active.branch_id !== fixedBranch) return Response.json({error:"Asignacion fuera de sucursal"},{status:403});

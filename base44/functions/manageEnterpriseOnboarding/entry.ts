@@ -628,7 +628,8 @@ Deno.serve(async (req) => {
       const key = clean2(body.operation_key, 160) || crypto.randomUUID(), prior = await one(svc.EnterpriseOnboarding, { organization_id: auth.organizationId, operation_key: key });
       if (prior) {
         if (fixedBranch && prior.branch_id !== fixedBranch) return Response.json({error:"Operacion fuera de sucursal"},{status:403});
-        return Response.json({error:"Operacion anterior requiere conciliacion",code:"REPLAY_RECONCILIATION_REQUIRED"},{status:409});
+        if (prior.subject_name !== name) return Response.json({error:"Operacion incompatible",code:"OPERATION_REPLAY_CONFLICT"},{status:409});
+        return Response.json({success:true,onboarding:prior,idempotent:true});
       }
       const rec2 = await svc.EnterpriseOnboarding.create({ organization_id: auth.organizationId, branch_id: selectedBranch, subject_reference: clean2(body.subject_reference, 240), subject_name: name, subject_email: clean2(body.subject_email, 254), start_at: body.start_at || null, status: "OPEN", opened_at: (/* @__PURE__ */ new Date()).toISOString(), opened_by_user_id: user.id, notes: clean2(body.notes, 2e3), operation_key: key });
       for (const item of (Array.isArray(body.access_items) ? body.access_items : []).slice(0, 50)) {

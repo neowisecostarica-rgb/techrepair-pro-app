@@ -634,7 +634,8 @@ Deno.serve(async (req) => {
       const key = clean2(body.operation_key, 160) || crypto.randomUUID(), prior = await one(svc.EnterpriseOffboarding, { organization_id: auth.organizationId, operation_key: key });
       if (prior) {
         if (fixedBranch && prior.branch_id !== fixedBranch) return Response.json({error:"Operacion fuera de sucursal"},{status:403});
-        return Response.json({error:"Operacion anterior requiere conciliacion",code:"REPLAY_RECONCILIATION_REQUIRED"},{status:409});
+        if (prior.subject_name !== name) return Response.json({error:"Operacion incompatible",code:"OPERATION_REPLAY_CONFLICT"},{status:409});
+        return Response.json({success:true,offboarding:prior,idempotent:true});
       }
       const openCases = await svc.EnterpriseOffboarding.filter({ organization_id: auth.organizationId, status: "OPEN" }, "-created_date", 500);
       if(!Array.isArray(openCases)||openCases.length>=500)return Response.json({error:"Cobertura de casos no confirmada"},{status:503});

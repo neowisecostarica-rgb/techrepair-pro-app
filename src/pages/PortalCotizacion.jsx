@@ -19,7 +19,7 @@ import { es } from 'date-fns/locale';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import jsPDF from 'jspdf';
+import { jsPDF } from 'jspdf';
 
 const estadoConfig = {
   borrador: { 

@@ -63,7 +63,7 @@ Deno.serve(async req => {
   const [category] = await base44.asServiceRole.entities.CategoriaInventario.filter({
     id: itemData.categoria_id,
     organization_id: orgId,
-  }, 1);
+  }, '-created_date', 1);
   if (!category) return Response.json({ error: 'categoria_id invalida para la organizacion' }, { status: 400 });
 
   const salePrice = Number(itemData.precio_venta ?? 0);

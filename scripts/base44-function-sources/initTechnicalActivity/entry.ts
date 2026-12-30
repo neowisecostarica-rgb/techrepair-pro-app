@@ -75,7 +75,7 @@ function buildCorrelationKey(subjectType, subjectId, waitReason) {
 async function ensurePendingGate(base44, { orgId, subjectId, userId }) {
   const correlationKey = buildCorrelationKey(GATE_SUBJECT_TYPE, subjectId, GATE_WAIT_REASON);
   const existing = await base44.asServiceRole.entities.WorkflowGate.filter(
-    { correlation_key: correlationKey, status: 'PENDING' }, 5
+    { correlation_key: correlationKey, status: 'PENDING' }, '-created_date', 5
   );
   if (existing && existing.length > 0) {
     return { gate: existing[0], created: false };
@@ -315,7 +315,7 @@ Deno.serve(async (req) => {
 
     // ── 4. Validar OT existe y pertenece a la org ─────────────────────────────
     const otResults = await base44.asServiceRole.entities.OrdenTrabajo.filter(
-      { id: orden_trabajo_id, organization_id: orgId }, 1
+      { id: orden_trabajo_id, organization_id: orgId }, '-created_date', 1
     );
 
     if (!otResults || otResults.length === 0) {

@@ -9,6 +9,7 @@ import { build } from 'esbuild';
 
 const root = resolve('base44/functions');
 const sourceRoot = resolve('scripts/base44-function-sources');
+const pendingWrites = [];
 let count = 0;
 for (const name of readdirSync(sourceRoot)) {
   const source = join(sourceRoot, name, 'entry.ts');
@@ -34,10 +35,11 @@ for (const name of readdirSync(sourceRoot)) {
   });
   const body = compiled.outputFiles[0].text;
   if (/(?:from\s*|import\s*)["']\.\.\//.test(body)) throw Error('Invalid cross-parent import: '+name);
-  writeFileSync(join(folder, 'bundle.ts'), body);
   const config=JSON.parse(readFileSync(configPath, 'utf8'));
   config.entry='bundle.ts';
-  writeFileSync(configPath,JSON.stringify(config,null,2)+'\n');
+  pendingWrites.push([join(folder, 'bundle.ts'), body], [configPath, JSON.stringify(config,null,2)+'\n']);
   count++;
 }
+// Compile and validate every package before writing any tracked artifact.
+for (const [path, contents] of pendingWrites) writeFileSync(path, contents);
 console.log('Built standalone backend packages:',count);

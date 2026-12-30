@@ -10,6 +10,7 @@
 import { createClientFromRequest } from "npm:@base44/sdk@0.8.25";
 import { resolveAuthorizedContext } from '../_shared/userAuthorization.ts';
 import { authorizeRecordBranch } from '../_shared/operationalAuthorization.ts';
+import { dispatchExternalEmail } from '../_shared/externalEffectsPolicy.ts';
 
 const EVENT_CONFIG = {
   OT_CREATED: {
@@ -74,7 +75,7 @@ async function getCliente(base44, record) {
   try {
     const clientes = await base44.asServiceRole.entities.Cliente.filter(
       { id: record.cliente_id },
-      1
+      '-created_date', 1
     );
     return Array.isArray(clientes) && clientes.length > 0 ? clientes[0] : null;
   } catch (error) {
@@ -123,11 +124,16 @@ async function sendEmailIfNeeded(base44, record, cliente, config) {
   }
 
   try {
-    await base44.asServiceRole.integrations.Core.SendEmail({
+    const effect = await dispatchExternalEmail({message: {
       to,
       subject: config.subject(record),
       body: config.body(record, cliente),
-    });
+    }, send: message => base44.asServiceRole.integrations.Core.SendEmail(message)});
+    if (effect.status === "suppressed_for_qa") {
+      await safeTrack(base44, "ot_email_suppressed_for_qa", { tipo: config.eventType, ot_id: record.id, org: record.organization_id });
+      return { sent: false, suppressed_for_qa: true, skipped: true, status: effect.status };
+    }
+    if (effect.status === "failed") throw new Error(effect.error);
 
     await base44.asServiceRole.entities.OrdenTrabajo.update(record.id, {
       [flag]: true,

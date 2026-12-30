@@ -2,6 +2,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 import { resolveAuthorizedContext } from '../_shared/userAuthorization.ts';
 import { eventMatchesCurrentWorkOrderState, requiredWorkOrderStateForEvent } from '../_shared/lifecycleSecurity.ts';
 import { authorizeRecordBranch } from '../_shared/operationalAuthorization.ts';
+import { dispatchExternalEmail } from '../_shared/externalEffectsPolicy.ts';
 
 /*
 =====================================
@@ -53,7 +54,7 @@ function resolveEmailAddress(ot, cliente) {
 async function getClienteForOT(base44, ot) {
   if (!ot?.cliente_id) return null;
   try {
-    const clientes = await base44.asServiceRole.entities.Cliente.filter({ id: ot.cliente_id }, 1);
+    const clientes = await base44.asServiceRole.entities.Cliente.filter({ id: ot.cliente_id }, '-created_date', 1);
     return Array.isArray(clientes) && clientes.length > 0 ? clientes[0] : null;
   } catch (err) {
     console.warn(`[processOTEvent] cliente_lookup_failed: ${err.message}`);
@@ -166,7 +167,7 @@ Deno.serve(async (req) => {
     // pero re-leemos siempre para garantizar consistencia y evitar datos stale.
     let evento;
     try {
-      const eventos = await base44.asServiceRole.entities.OTEvent.filter({ id: eventId }, 1);
+      const eventos = await base44.asServiceRole.entities.OTEvent.filter({ id: eventId }, '-created_date', 1);
       if (!eventos || eventos.length === 0) {
         console.error(`[processOTEvent] OTEvent no encontrado — event_id: ${eventId}`);
         return Response.json({
@@ -245,7 +246,7 @@ Deno.serve(async (req) => {
       const currentOrders = await base44.asServiceRole.entities.OrdenTrabajo.filter({
         id: orden_trabajo_id,
         organization_id,
-      }, 1);
+      }, '-created_date', 1);
       const currentOrder = currentOrders?.[0] || null;
       if (!currentOrder || !eventMatchesCurrentWorkOrderState(tipo, currentOrder)) {
         await safeTrack(base44, 'ot_event_skipped', {
@@ -282,7 +283,7 @@ Deno.serve(async (req) => {
           const ots = await base44.asServiceRole.entities.OrdenTrabajo.filter({
             id: orden_trabajo_id,
             organization_id,
-          }, 1);
+          }, '-created_date', 1);
           ot = Array.isArray(ots) && ots.length > 0 ? ots[0] : null;
         } catch (otErr) {
           console.warn(`[processOTEvent] [CREATED] Error cargando OT ${orden_trabajo_id}: ${otErr.message}`);
@@ -315,12 +316,17 @@ Deno.serve(async (req) => {
         // e. Enviar email
         let emailSent = false;
         try {
-          await base44.asServiceRole.integrations.Core.SendEmail({
+          const effect = await dispatchExternalEmail({message: {
             to: toEmail,
             subject: tmpl.subject(ot),
             body: tmpl.body(ot, cliente),
-          });
-          emailSent = true;
+          }, send: message => base44.asServiceRole.integrations.Core.SendEmail(message)});
+          if (effect.status === "suppressed_for_qa") {
+            await safeTrack(base44, "ot_email_suppressed_for_qa", { tipo: "CREATED", ot_id: ot.id, org: organization_id });
+            break;
+          }
+          if (effect.status === "failed") throw new Error(effect.error);
+          emailSent = effect.status === "sent";
           console.log(`[processOTEvent] [CREATED] Email enviado — OT: ${ot.id}, to: ${toEmail}`);
         } catch (emailErr) {
           // Error de email: NO detener el flujo — processed=true se marcará igual
@@ -358,7 +364,7 @@ Deno.serve(async (req) => {
             id: orden_trabajo_id,
             organization_id,
             estado: 'FINALIZADA',
-          }, 1);
+          }, '-created_date', 1);
           otF = Array.isArray(otsF) && otsF.length > 0 ? otsF[0] : null;
         } catch (otErrF) {
           console.warn(`[processOTEvent] [FINALIZADA] Error cargando OT ${orden_trabajo_id}: ${otErrF.message}`);
@@ -391,12 +397,17 @@ Deno.serve(async (req) => {
         // e. Enviar email
         let emailSentF = false;
         try {
-          await base44.asServiceRole.integrations.Core.SendEmail({
+          const effect = await dispatchExternalEmail({message: {
             to: toEmailF,
             subject: tmplF.subject(otF),
             body: tmplF.body(otF, clienteF),
-          });
-          emailSentF = true;
+          }, send: message => base44.asServiceRole.integrations.Core.SendEmail(message)});
+          if (effect.status === "suppressed_for_qa") {
+            await safeTrack(base44, "ot_email_suppressed_for_qa", { tipo: "FINALIZADA", ot_id: otF.id, org: organization_id });
+            break;
+          }
+          if (effect.status === "failed") throw new Error(effect.error);
+          emailSentF = effect.status === "sent";
           console.log(`[processOTEvent] [FINALIZADA] Email enviado — OT: ${otF.id}, to: ${toEmailF}`);
         } catch (emailErrF) {
           // Error de email: NO detener el flujo — processed=true se marcará igual
@@ -432,7 +443,7 @@ Deno.serve(async (req) => {
             id: orden_trabajo_id,
             organization_id,
             estado: 'ENTREGADA',
-          }, 1);
+          }, '-created_date', 1);
           otE = Array.isArray(otsE) && otsE.length > 0 ? otsE[0] : null;
         } catch (otErrE) {
           console.warn(`[processOTEvent] [ENTREGADA] Error cargando OT ${orden_trabajo_id}: ${otErrE.message}`);
@@ -465,12 +476,17 @@ Deno.serve(async (req) => {
         // e. Enviar email
         let emailSentE = false;
         try {
-          await base44.asServiceRole.integrations.Core.SendEmail({
+          const effect = await dispatchExternalEmail({message: {
             to: toEmailE,
             subject: tmplE.subject(otE),
             body: tmplE.body(otE, clienteE),
-          });
-          emailSentE = true;
+          }, send: message => base44.asServiceRole.integrations.Core.SendEmail(message)});
+          if (effect.status === "suppressed_for_qa") {
+            await safeTrack(base44, "ot_email_suppressed_for_qa", { tipo: "ENTREGADA", ot_id: otE.id, org: organization_id });
+            break;
+          }
+          if (effect.status === "failed") throw new Error(effect.error);
+          emailSentE = effect.status === "sent";
           console.log(`[processOTEvent] [ENTREGADA] Email enviado — OT: ${otE.id}, to: ${toEmailE}`);
         } catch (emailErrE) {
           // Error de email: NO detener el flujo — processed=true se marcará igual
@@ -505,7 +521,7 @@ Deno.serve(async (req) => {
             id: orden_trabajo_id,
             organization_id,
             estado: 'CANCELADA',
-          }, 1);
+          }, '-created_date', 1);
           otC = Array.isArray(otsC) && otsC.length > 0 ? otsC[0] : null;
         } catch (otErrC) {
           console.warn(`[processOTEvent] [CANCELADA] Error cargando OT ${orden_trabajo_id}: ${otErrC.message}`);
@@ -538,12 +554,17 @@ Deno.serve(async (req) => {
         // e. Enviar email
         let emailSentC = false;
         try {
-          await base44.asServiceRole.integrations.Core.SendEmail({
+          const effect = await dispatchExternalEmail({message: {
             to: toEmailC,
             subject: tmplC.subject(otC),
             body: tmplC.body(otC, clienteC),
-          });
-          emailSentC = true;
+          }, send: message => base44.asServiceRole.integrations.Core.SendEmail(message)});
+          if (effect.status === "suppressed_for_qa") {
+            await safeTrack(base44, "ot_email_suppressed_for_qa", { tipo: "CANCELADA", ot_id: otC.id, org: organization_id });
+            break;
+          }
+          if (effect.status === "failed") throw new Error(effect.error);
+          emailSentC = effect.status === "sent";
           console.log(`[processOTEvent] [CANCELADA] Email enviado — OT: ${otC.id}, to: ${toEmailC}`);
         } catch (emailErrC) {
           console.error(`[processOTEvent] [CANCELADA] SendEmail falló — OT: ${otC.id}: ${emailErrC.message}`);
@@ -610,7 +631,7 @@ Deno.serve(async (req) => {
         const [currentEvent] = await base44.asServiceRole.entities.OTEvent.filter({
           id: eventId,
           organization_id,
-        }, 1);
+        }, '-created_date', 1);
         if (currentEvent?.processed !== true) {
           throw new Error('El evento cambio concurrentemente y no pudo confirmarse como procesado');
         }

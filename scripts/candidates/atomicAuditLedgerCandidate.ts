@@ -198,3 +198,39 @@ export async function reconcileConfirmedOperation(db:LedgerQuery,input:Operation
  // Concurrent recovery can only succeed with the identical durable receipt.
  return confirm(await read());
 }
+
+// Candidate-only projection verifier. Readers must be trusted backend adapters:
+// fully enumerate the exact tenant/operation scope and recompute the fingerprint
+// from durable business/audit evidence, not from caller assertions or stored
+// key alone. A partial page cannot certify uniqueness. Never create/retry/delete
+// a Base44 projection here; ambiguous duplicates require a separate reviewed
+// reconciliation before the SQL reservation can be promoted.
+type ProjectionProofRow = OperationIdentity & { id:string, receiptId:string };
+type ProjectionRead = { complete:boolean, rows:ProjectionProofRow[] };
+type ProjectionReceiptReader = {
+  readBusiness:(identity:Readonly<OperationIdentity>)=>Promise<ProjectionRead>;
+  readAudit:(identity:Readonly<OperationIdentity>)=>Promise<ProjectionRead>;
+};
+export function createProjectionReceiptVerifier(reader:ProjectionReceiptReader):ReceiptVerifier {
+  if(!reader||typeof reader.readBusiness!=='function'||typeof reader.readAudit!=='function')
+    throw Error('PROJECTION_NOT_CONFIGURED');
+  const validId=(v:unknown):v is string=>typeof v==='string'&&v.trim().length>0&&v.length<=240;
+  return async input=>{
+    const [organizationId,operationId,fingerprint]=operationParams(input);
+    const expected=Object.freeze({organizationId,operationId,fingerprint});
+    const [business,audit]=await Promise.all([reader.readBusiness(expected),reader.readAudit(expected)]);
+    const one=(read:ProjectionRead)=>{
+      if(!read||read.complete!==true||!Array.isArray(read.rows))throw Error('PROJECTION_INCOMPLETE');
+      if(read.rows.length===0)throw Error('PROJECTION_MISSING');
+      if(read.rows.length!==1)throw Error('PROJECTION_DUPLICATE');
+      const row=read.rows[0];
+      if(!row||row.organizationId!==organizationId||row.operationId!==operationId||
+         row.fingerprint!==fingerprint||!validId(row.id)||!validId(row.receiptId))
+        throw Error('PROJECTION_CONFLICT');
+      return row;
+    };
+    const b=one(business),a=one(audit);
+    if(b.receiptId!==a.receiptId)throw Error('PROJECTION_CONFLICT');
+    return {...expected,receiptId:b.receiptId,businessConfirmed:true,auditConfirmed:true};
+  };
+}

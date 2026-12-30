@@ -164,7 +164,7 @@ function getUserDataField(user, field) {
   return user?.data?.[field] ?? user?.[field] ?? null;
 }
 function isCanonicalSuperAdmin(user) {
-  return user?.role === "admin";
+  return user?.role === "admin" && getUserDataField(user, "is_super_admin") === true;
 }
 async function loadActiveOrganization(base44, organizationId) {
   if (!organizationId) return null;
@@ -196,11 +196,11 @@ async function loadCanonicalMemberships(base44, user) {
 }
 async function resolveIdentitySnapshot(base44, user) {
   if (!user?.id) return { ok: false, status: 401, error: "No autenticado" };
-  const isSuperAdmin = isCanonicalSuperAdmin(user);
-  const memberships = isSuperAdmin ? [] : await loadCanonicalMemberships(base44, user);
+  const memberships = await loadCanonicalMemberships(base44, user);
   const activeMemberships = memberships.filter(
     (account) => account.user_id === user.id && account.organization_id && isCanonicalActiveUserAccount(account)
   );
+  const isSuperAdmin = isCanonicalSuperAdmin(user) && activeMemberships.length === 0;
   const pendingInvitations = memberships.filter(
     (account) => account.user_email === user.email && account.organization_id && account.status === "invited" && (!account.user_id || account.user_id === user.id)
   );
@@ -1616,7 +1616,8 @@ async function ensurePendingGate(base44, { orgId, subjectId, userId }) {
   const correlationKey = buildCorrelationKey(GATE_SUBJECT_TYPE, subjectId, GATE_WAIT_REASON);
   const existing = await base44.asServiceRole.entities.WorkflowGate.filter(
     { correlation_key: correlationKey, status: "PENDING" },
-    '-created_date', 5
+    "-created_date",
+    5
   );
   if (existing && existing.length > 0) {
     return { gate: existing[0], created: false };
@@ -1787,6 +1788,7 @@ async function releaseInitLock(base44, { orgId, workOrderId, lock }) {
 }
 Deno.serve(async (req) => {
   const base44 = createClientFromRequest(req);
+  let writeAttempted = false;
   try {
     const runtimeUser = await base44.auth.me();
     if (!runtimeUser) {
@@ -1832,7 +1834,8 @@ Deno.serve(async (req) => {
     console.log(`[initTechnicalActivity] orgId=${orgId}, role=${effectiveRole}, tecnico_id=${tecnico_id}, OT=${orden_trabajo_id}`);
     const otResults = await base44.asServiceRole.entities.OrdenTrabajo.filter(
       { id: orden_trabajo_id, organization_id: orgId },
-      '-created_date', 1
+      "-created_date",
+      1
     );
     if (!otResults || otResults.length === 0) {
       return Response.json({ error: "Orden de trabajo no encontrada en esta organizaci\xF3n" }, { status: 404 });
@@ -1883,6 +1886,7 @@ Deno.serve(async (req) => {
       let gateInfo = null;
       if (motivo === "PENDIENTE_PAGO") {
         try {
+          writeAttempted = true;
           const { gate, created } = await ensurePendingGate(base44, {
             orgId,
             subjectId: orden_trabajo_id,
@@ -1935,6 +1939,7 @@ Deno.serve(async (req) => {
     const actividadesActivas = actividadesOT.filter((a) => a.estado === ESTADO_ACTIVO);
     const actividadMismoTecnico = actividadesActivas.find((a) => a.tecnico_id === efectiveTecnicoId);
     if (actividadMismoTecnico && estadoActualOT === "EN_REVISION") {
+      writeAttempted = true;
       let recoveredActivity = actividadMismoTecnico;
       if (confirmar_consumo_repuesto === true) {
         if (actividadMismoTecnico.inventario_id && actividadMismoTecnico.inventario_id !== inventario_id) {
@@ -2018,6 +2023,7 @@ Deno.serve(async (req) => {
       estado_ot: estadoOTPrevio,
       estado_atencion: ot.estado_atencion || null
     };
+    writeAttempted = true;
     const initLock = await acquireInitLock(base44, {
       ot,
       orgId,
@@ -2066,10 +2072,11 @@ Deno.serve(async (req) => {
         }
       } catch (createErr) {
         return Response.json({
-          error: `Fallo al crear ActividadTecnica: ${createErr.message}`,
-          codigo: "FALLO_CREAR_ACTIVIDAD",
-          paso_fallido: "crear_actividad"
-        }, { status: 500 });
+          error: "No se pudo confirmar la creaci\xF3n de la actividad t\xE9cnica. Consult\xE1 el estado de la OT y la actividad antes de repetir.",
+          codigo: "TECHNICAL_START_UNCONFIRMED",
+          paso_fallido: "crear_actividad",
+          retryable: false
+        }, { status: 503 });
       }
       let transitionRecovered = false;
       if (necesitaTransicion) {
@@ -2242,7 +2249,24 @@ Deno.serve(async (req) => {
       }
     }
   } catch (error) {
-    console.error(`[initTechnicalActivity] Error no controlado: ${error.message}`);
-    return Response.json({ error: error.message }, { status: 500 });
+    const message = String(error?.message || "");
+    const rateLimited = /Rate limit exceeded:\s*entity_list\b/i.test(message) || (error?.response?.status ?? error?.status) === 429;
+    console.warn("[initTechnicalActivity] request failed", { write_attempted: writeAttempted, rate_limited: rateLimited });
+    if (writeAttempted) {
+      return Response.json({
+        error: "No se pudo confirmar el inicio t\xE9cnico. Consult\xE1 la OT y la actividad antes de repetir.",
+        codigo: "TECHNICAL_START_UNCONFIRMED",
+        retryable: false
+      }, { status: 503 });
+    }
+    if (rateLimited) {
+      const retryAfter = Math.min(Math.max(Number(message.match(/Retry after\s+(\d+)s/i)?.[1]) || 60, 1), 120);
+      return Response.json({
+        error: "Servicio temporalmente saturado. Esper\xE1 antes de consultar nuevamente.",
+        codigo: "ENTITY_LIST_RATE_LIMITED",
+        retry_after_seconds: retryAfter
+      }, { status: 429, headers: { "Retry-After": String(retryAfter) } });
+    }
+    return Response.json({ error: "No se pudo iniciar la actividad t\xE9cnica.", codigo: "TECHNICAL_START_FAILED" }, { status: 500 });
   }
 });

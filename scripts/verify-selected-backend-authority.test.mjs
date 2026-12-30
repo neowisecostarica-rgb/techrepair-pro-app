@@ -2,11 +2,12 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const functions=['createWorkOrder','resourceLockLite','updateCustodiaData','updateDiagnosticoResumen'];
+const functions=['createWorkOrder','resourceLockLite','updateCustodiaData','updateDiagnosticoResumen','getSmartIntakeByWorkOrder','initTechnicalActivity','reassignWorkOrderTechnician','transitionWorkOrderStatus','updateWorkOrderAttentionStatus'];
+const selection=process.env.BACKEND_AUTH_TEST_GROUP==='technical' ? functions.slice(4) : functions;
 const root=process.env.BACKEND_AUTH_TEST_ROOT || process.cwd();
 const accounts=[{id:'acc-a',user_id:'user-a',user_email:'qa@fixture.invalid',organization_id:'org-a',role:'SALES',status:'active'}];
 const client=(rows)=>({asServiceRole:{entities:{UserAccount:{filter:async query=>rows.filter(row=>Object.entries(query).every(([k,v])=>row[k]===v))}}}});
-for(const name of functions) for(const file of ['entry.ts','bundle.ts']){
+for(const name of selection) for(const file of ['entry.ts','bundle.ts']){
  const src=readFileSync(join(root,'base44/functions',name,file),'utf8');
  const start=src.indexOf('function isCanonicalActiveUserAccount('),end=src.indexOf('async function resolveAuthorizedContext(');
  assert.ok(start>=0&&end>start,name+' authorization slice');

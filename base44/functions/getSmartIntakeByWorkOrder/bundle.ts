@@ -164,7 +164,7 @@ function getUserDataField(user, field) {
   return user?.data?.[field] ?? user?.[field] ?? null;
 }
 function isCanonicalSuperAdmin(user) {
-  return user?.role === "admin";
+  return user?.role === "admin" && getUserDataField(user, "is_super_admin") === true;
 }
 async function loadActiveOrganization(base44, organizationId) {
   if (!organizationId) return null;
@@ -196,11 +196,11 @@ async function loadCanonicalMemberships(base44, user) {
 }
 async function resolveIdentitySnapshot(base44, user) {
   if (!user?.id) return { ok: false, status: 401, error: "No autenticado" };
-  const isSuperAdmin = isCanonicalSuperAdmin(user);
-  const memberships = isSuperAdmin ? [] : await loadCanonicalMemberships(base44, user);
+  const memberships = await loadCanonicalMemberships(base44, user);
   const activeMemberships = memberships.filter(
     (account) => account.user_id === user.id && account.organization_id && isCanonicalActiveUserAccount(account)
   );
+  const isSuperAdmin = isCanonicalSuperAdmin(user) && activeMemberships.length === 0;
   const pendingInvitations = memberships.filter(
     (account) => account.user_email === user.email && account.organization_id && account.status === "invited" && (!account.user_id || account.user_id === user.id)
   );
@@ -549,13 +549,13 @@ Deno.serve(async (req) => {
     const workOrders = await base44.asServiceRole.entities.OrdenTrabajo.filter({
       id: workOrderId,
       organization_id: access.orgId
-    }, '-created_date', 1);
+    }, "-created_date", 1);
     const workOrder = workOrders?.[0] || null;
     if (!workOrder) {
       try {
         const unscopedWorkOrders = await base44.asServiceRole.entities.OrdenTrabajo.filter({
           id: workOrderId
-        }, '-created_date', 1);
+        }, "-created_date", 1);
         console.warn("[getSmartIntakeByWorkOrder] work order lookup denied", {
           organizationId: access.orgId,
           workOrderId,

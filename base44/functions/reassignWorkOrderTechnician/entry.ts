@@ -199,7 +199,6 @@ async function loadCanonicalMemberships(base44, user) {
 }
 async function resolveIdentitySnapshot(base44, user) {
   if (!user?.id) return { ok: false, status: 401, error: "No autenticado" };
-  // Same canonical authority as base44/functions/_shared/userAuthorization.ts.
   const memberships = await loadCanonicalMemberships(base44, user);
   const activeMemberships = memberships.filter(
     (account) => account.user_id === user.id && account.organization_id && isCanonicalActiveUserAccount(account)
@@ -1003,7 +1002,7 @@ async function loadWorkOrder(base44, orgId, workOrderId) {
   const records = await base44.asServiceRole.entities.OrdenTrabajo.filter({
     id: workOrderId,
     organization_id: orgId
-  }, '-created_date', 1);
+  }, "-created_date", 1);
   return records?.[0] || null;
 }
 async function resolveCaller(base44, user) {
@@ -1027,7 +1026,7 @@ async function loadDestinationTechnician(base44, orgId, technicianUserId, option
   const accounts = await base44.asServiceRole.entities.UserAccount.filter({
     user_id: technicianUserId,
     organization_id: orgId
-  }, '-created_date', 5);
+  }, "-created_date", 5);
   return (accounts || []).find((account) => {
     if (!isCanonicalActiveUserAccount(account)) return false;
     const role = normalizeTenantRole(account.role);

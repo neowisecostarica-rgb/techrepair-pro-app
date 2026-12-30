@@ -58,3 +58,18 @@ export async function readReceptionTerms(invoke, organizationId) {
   }
   return result.records;
 }
+
+// Keep only a volatile, identity-scoped correlation reference when the operator
+// closes an uncertain reception. The device PIN and entire draft are discarded.
+export function createPendingReceptionReference(request, scope) {
+  const correlationId=request?.correlation_id;
+  if(typeof correlationId!=='string'||!correlationId.trim()||correlationId.length>240||
+     !scope?.organizationId||!scope?.userId||!scope?.membershipId) return null;
+  return {organizationId:scope.organizationId,userId:scope.userId,membershipId:scope.membershipId,correlationId};
+}
+export function pendingReceptionForScope(pending, scope) {
+  return pending&&scope&&pending.organizationId===scope.organizationId&&pending.userId===scope.userId&&pending.membershipId===scope.membershipId ? pending : null;
+}
+export function canOpenNewReception(role, pending) {
+  return canOpenReception(role)&&!pending;
+}

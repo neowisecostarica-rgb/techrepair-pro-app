@@ -33,7 +33,7 @@ import QuickCreateClienteModal from '@/components/ot/QuickCreateClienteModal';
 import MotivoIngresoInput from '@/components/ot/MotivoIngresoInput';
 import BadgeEstadoPago from '@/components/ot/BadgeEstadoPago';
 import { crearOrdenTrabajo } from '@/components/ot/crearOrdenTrabajo';
-import { currentReceptionTerms, sameReceptionRequest, canOpenReception, readReceptionTerms } from '@/components/ot/receptionDeliveryInteraction';
+import { currentReceptionTerms, sameReceptionRequest, canOpenReception, readReceptionTerms, createPendingReceptionReference, pendingReceptionForScope, canOpenNewReception } from '@/components/ot/receptionDeliveryInteraction';
 import KanbanBoard from '@/components/kanban/KanbanBoard';
 
 import { WORK_ORDER_STATUSES } from '@/config/workOrderStatus';
@@ -67,6 +67,7 @@ function OrdenesTrabajoContent() {
   const [selectedPrioridad, setSelectedPrioridad] = useState('normal');
   const [showTerms, setShowTerms] = useState(false);
   const [receptionError, setReceptionError] = useState(null);
+  const [pendingReception, setPendingReception] = useState(null);
   const [newEquipoData, setNewEquipoData] = useState({
     tipo: '',
     marca: '',
@@ -79,10 +80,13 @@ function OrdenesTrabajoContent() {
   const queryClient = useQueryClient();
   const { user, userAccount } = useUserAccount();
   const { effectiveOrgId, effectiveRole } = useAuthContext();
+  const receptionScope = { organizationId: effectiveOrgId, userId: user?.id, membershipId: userAccount?.id };
+  const pendingReference = pendingReceptionForScope(pendingReception, receptionScope);
   const navigate = useNavigate();
   const { toast } = useToast();
   const receptionCorrelationRef = useRef(null);
   const receptionRequestRef = useRef(null);
+  const receptionRequestScopeRef = useRef(null);
   const receptionSubmitInFlightRef = useRef(false);
   
   // P0.1: Cache de estados de pago
@@ -195,14 +199,14 @@ function OrdenesTrabajoContent() {
   // Abrimos la recepción automáticamente una sola vez cuando viene del flujo first_work_order.
   const activationOpenedRef = React.useRef(false);
   useEffect(() => {
-    if (activationOpenedRef.current || !canOpenReception(effectiveRole)) return;
+    if (activationOpenedRef.current || !canOpenNewReception(effectiveRole, pendingReference)) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('activation') !== 'first_work_order') return;
     activationOpenedRef.current = true;
     resetForm();
     setEditingOT(null);
     setShowModal(true);
-  }, [effectiveRole]);
+  }, [effectiveRole, pendingReference]);
 
   const [guardandoOT, setGuardandoOT] = useState(false);
 
@@ -253,6 +257,7 @@ function OrdenesTrabajoContent() {
     setShowPinField(false);
     receptionCorrelationRef.current = null;
     receptionRequestRef.current = null;
+    receptionRequestScopeRef.current = null;
     setShowTerms(false);
     receptionSubmitInFlightRef.current = false;
     setNewEquipoData({
@@ -264,6 +269,35 @@ function OrdenesTrabajoContent() {
       estado_fisico_ingreso: '',
       contrasena_ingreso: ''
     });
+  };
+
+  const openNewReception = () => {
+    if (!canOpenNewReception(effectiveRole, pendingReference)) return;
+    setEditingOT(null);
+    resetForm();
+    setShowModal(true);
+  };
+
+  const closeReception = () => {
+    if (guardandoOT || createMutation.isPending) return;
+    if (receptionRequestRef.current && !window.confirm('La recepción no está confirmada. Conservaremos su referencia en esta pantalla. ¿Cerrar de todos modos?')) return;
+    if (receptionRequestRef.current) {
+      const reference = createPendingReceptionReference(receptionRequestRef.current, receptionRequestScopeRef.current);
+      if (!reference) { toast({title:'No se pudo conservar la referencia',description:'Copiá la referencia antes de salir.'}); return; }
+      setPendingReception(reference);
+    }
+    setShowModal(false);
+    resetForm();
+  };
+
+  const copyReceptionReference = async (reference) => {
+    if (!reference) return;
+    try {
+      await navigator.clipboard.writeText(reference);
+      toast({title:'Referencia copiada'});
+    } catch {
+      toast({title:'Copiá manualmente la referencia visible'});
+    }
   };
 
   // P0.2: Hidratar cliente, equipo y motivo al editar
@@ -303,7 +337,7 @@ function OrdenesTrabajoContent() {
     e.preventDefault();
     
     // Validar términos configurados
-    if (!editingOT && (!canOpenReception(effectiveRole) || !branchesReady)) return;
+    if (!editingOT && (!canOpenNewReception(effectiveRole, pendingReference) || !branchesReady)) return;
     if (!editingOT && !terminosActivos) {
       toast({ variant: 'destructive', title: t('workOrders.noTermsConfigured','No se pueden crear órdenes sin términos configurados') });
       return;
@@ -364,13 +398,14 @@ function OrdenesTrabajoContent() {
       data.motivo_ingreso = motivoIngreso.trim();
       updateMutation.mutate({ id: editingOT.id, data });
     } else {
-      if (receptionRequestRef.current && !sameReceptionRequest(receptionRequestRef.current, data)) {
+      if (receptionRequestRef.current && (!pendingReceptionForScope(createPendingReceptionReference(receptionRequestRef.current, receptionRequestScopeRef.current), receptionScope) || !sameReceptionRequest(receptionRequestRef.current, data))) {
         receptionSubmitInFlightRef.current = false;
         setGuardandoOT(false);
         setReceptionError({message:'La solicitud anterior no está confirmada. Restablecé los datos originales y reintentá con la misma referencia, o verificá el expediente antes de iniciar otra recepción.',code:'RECEPTION_REQUEST_CHANGED',correlationId});
         return;
       }
       receptionRequestRef.current = data;
+      receptionRequestScopeRef.current = {...receptionScope};
       setGuardandoOT(true);
       createMutation.mutate(data);
     }
@@ -435,9 +470,10 @@ function OrdenesTrabajoContent() {
           >
             {t('workOrders.kanban','Kanban')}
           </Button>
-          {effectiveRole !== 'TECHNICIAN' && (
+          {canOpenReception(effectiveRole) && (
             <Button
-              onClick={() => { setEditingOT(null); resetForm(); setShowModal(true); }}
+              disabled={!!pendingReference}
+              onClick={openNewReception}
               className="bg-teal-700 hover:bg-teal-800 hover:shadow-lg transition-all"
             >
               <Plus className="w-5 h-5 mr-2" />
@@ -446,6 +482,23 @@ function OrdenesTrabajoContent() {
           )}
         </div>
       </div>
+
+      {pendingReference && (
+        <Alert role="alert" className="border-amber-200 bg-amber-50">
+          <AlertCircle className="h-4 w-4 text-amber-700" />
+          <AlertDescription className="text-amber-900 space-y-2">
+            <p className="font-semibold">Recepción pendiente de comprobar</p>
+            <p>Verificá si quedó registrada antes de iniciar otra recepción. Este aviso no confirma ni cancela ninguna orden.</p>
+            <p className="break-all">Referencia: <code className="select-all">{pendingReference.correlationId}</code></p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => copyReceptionReference(pendingReference.correlationId)}>Copiar referencia</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => {
+                if (window.confirm('Confirmá que verificaste el expediente o consultaste al administrador antes de iniciar otra recepción.')) setPendingReception(null);
+              }}>Ya la verifiqué</Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {/* A failed read is not an empty workshop. Never show false zero orders. */}
       {ordersLoadError && (
@@ -596,7 +649,7 @@ function OrdenesTrabajoContent() {
               <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center mx-auto mb-4"><FileText className="w-6 h-6 text-slate-400" /></div>
               <p className="font-semibold text-slate-800">{t('workOrders.empty','No hay órdenes para esta vista')}</p>
               <p className="text-sm text-slate-500 mt-1">{t('workOrders.emptyHelp','Ajusta los filtros o registra una nueva recepción.')}</p>
-              {canOpenReception(effectiveRole) && <Button size="sm" className="mt-5" onClick={() => { setEditingOT(null); resetForm(); setShowModal(true); }}>{t('workOrders.new','Nueva OT')}</Button>}
+              {canOpenReception(effectiveRole) && <Button size="sm" className="mt-5" disabled={!!pendingReference} onClick={openNewReception}>{t('workOrders.new','Nueva OT')}</Button>}
             </CardContent>
           </Card>
         )}
@@ -699,10 +752,8 @@ function OrdenesTrabajoContent() {
       <Dialog
         open={showModal}
         onOpenChange={(open) => {
-          if (!open && (guardandoOT || createMutation.isPending)) return;
-          if (!open && receptionRequestRef.current && !window.confirm('La recepción no está confirmada. Conservá su referencia y verificá el expediente antes de iniciar otra. ¿Cerrar de todos modos?')) return;
-          setShowModal(open);
-          if (!open) resetForm();
+          if (!open) closeReception();
+          else setShowModal(true);
         }}
       >
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
@@ -719,8 +770,9 @@ function OrdenesTrabajoContent() {
                 <AlertDescription className="text-red-800">
                   <p className="font-medium">{receptionError.message}</p>
                   <p className="mt-1 text-xs">
-                    Referencia: {receptionError.correlationId || receptionError.code}
+                    Referencia: <code className="select-all">{receptionError.correlationId || receptionError.code}</code>
                   </p>
+                  {receptionError.correlationId && <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => copyReceptionReference(receptionError.correlationId)}>Copiar referencia</Button>}
                 </AlertDescription>
               </Alert>
             )}
@@ -1086,11 +1138,7 @@ function OrdenesTrabajoContent() {
             )}
 
             <div className="flex gap-3 justify-end pt-4">
-              <Button type="button" variant="outline" disabled={guardandoOT || createMutation.isPending} onClick={() => {
-                if (receptionRequestRef.current && !window.confirm('La recepción no está confirmada. Conservá su referencia y verificá el expediente antes de iniciar otra. ¿Cerrar de todos modos?')) return;
-                setShowModal(false);
-                resetForm();
-              }}>
+              <Button type="button" variant="outline" disabled={guardandoOT || createMutation.isPending} onClick={closeReception}>
                 {t('workOrders.cancel','Cancelar')}
               </Button>
               <Button 

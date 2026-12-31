@@ -618,7 +618,7 @@ Deno.serve(async (req) => {
       resultado.workflow_gates_resolved = await resolvePendingGates(base44, {
         orgId,
         subjectId: referencia_ot_id,
-        saleId,
+        saleId: sale_id,
         ventaTotal: total,
         userId: created_by_user_id || user.id
       });

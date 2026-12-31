@@ -1113,11 +1113,11 @@ async function finalizeProvisioning(base44, { organization, branch, account, act
     metadata: { preset_version: structural.preset_version, custom_grants_enabled: false, checks: structural.checks }
   });
   const provisionedAt = (/* @__PURE__ */ new Date()).toISOString();
-  const readyOrganization = await base44.asServiceRole.entities.Organization.update(organization.id, {
+  const readyOrganization = await contextStep("PROVISIONING_MARK_READY", () => base44.asServiceRole.entities.Organization.update(organization.id, {
     provisioning_status: "READY",
     provisioned_at: provisionedAt
-  });
-  const readiness = await validateTenantReadiness(base44, organization.id);
+  }));
+  const readiness = await contextStep("PROVISIONING_READBACK", () => validateTenantReadiness(base44, organization.id));
   if (!readiness.ready) throw Object.assign(new Error("PROVISIONING_READY_MARKER_INVALID"), { code: "PROVISIONING_READY_MARKER_INVALID", details: readiness });
   return { organization: readyOrganization, readiness };
 }
@@ -1249,13 +1249,13 @@ Deno.serve(async (req) => {
           principalClass: "HUMAN_MEMBER",
           correlationId
         });
-        await persistUserIdentity(base44, user.id, {
+        await contextStep("BOOTSTRAP_BIND_USER", () => persistUserIdentity(base44, user.id, {
           organization_id: organization.id,
           impersonating_org_id: null,
           impersonating_started_at: null,
           impersonation_previous_organization_id: null,
           is_super_admin: false
-        });
+        }));
         return Response.json({
           success: true,
           organization: sanitizeOrganization(finalized.organization),

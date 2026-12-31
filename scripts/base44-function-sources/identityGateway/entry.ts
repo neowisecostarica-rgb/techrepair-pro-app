@@ -1,5 +1,4 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.41';
-import { createClientFromRequest as createActorClient } from 'npm:@base44/sdk@0.8.77';
 import {
   getUserDataField,
   isCanonicalSuperAdmin,
@@ -69,16 +68,49 @@ async function persistUserIdentity(base44, userId, data) {
   return base44.asServiceRole.entities.User.update(userId, data);
 }
 
-// The preview candidate never mutates the platform User record. Authority
-// comes exclusively from the backend-owned canonical UserAccount.
-async function claimFreeBootstrap(req, user) {
-  if (typeof user?.id !== 'string' || !user.id) return false;
+// Private, pre-provisioned singleton admission in the native OperationLock
+// entity. Unlike resourceLockLite this scope is not a tenant and has no TTL
+// takeover. Missing/duplicate seed or uncertain CAS is fail-closed.
+const BOOTSTRAP_ADMISSION_SCOPE = Object.freeze({
+  organization_id: 'TRP_PLATFORM_BOOTSTRAP_V1',
+  operation: 'free_bootstrap_admission',
+  resource: 'platform:free_bootstrap_v1',
+});
+async function claimFreeBootstrap(base44, user) {
+  if (typeof user?.id !== 'string' || !user.id) return null;
+  const entity = base44.asServiceRole.entities.OperationLock;
+  const rows = await entity.filter(BOOTSTRAP_ADMISSION_SCOPE, '-created_date', 2);
+  if (rows?.length !== 1) return null;
+  const previous = rows[0];
+  if (previous.status !== 'RELEASED' || !previous.id || !previous.lease_id || !previous.locked_by) return null;
+  const leaseId = crypto.randomUUID();
+  const ownerToken = crypto.randomUUID();
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(user.id));
-  const key = 'trp-free-dev-v1-' + Array.from(new Uint8Array(digest), b=>b.toString(16).padStart(2,'0')).join('');
-  const actorClient = createActorClient(req);
-  const result = await actorClient.asServiceRole.actors.FreeBootstrapClaim(key).claim({});
-  return result?.granted === true;
+  const fingerprint = Array.from(new Uint8Array(digest), b=>b.toString(16).padStart(2,'0')).join('');
+  const result = await entity.updateMany({
+    ...BOOTSTRAP_ADMISSION_SCOPE,id:previous.id,status:'RELEASED',
+    lease_id:previous.lease_id,locked_by:previous.locked_by,
+  },{$set:{
+    status:'ACTIVE',lease_id:leaseId,locked_by:ownerToken,
+    correlation_id:leaseId,request_fingerprint:fingerprint,
+    locked_at:new Date().toISOString(),expires_at:'2099-12-31T23:59:59.000Z',
+  }});
+  if (result?.updated !== 1) return null;
+  const readback = await entity.filter(BOOTSTRAP_ADMISSION_SCOPE, '-created_date', 2);
+  if (readback?.length !== 1 || readback[0]?.id !== previous.id ||
+      readback[0]?.status !== 'ACTIVE' || readback[0]?.lease_id !== leaseId ||
+      readback[0]?.locked_by !== ownerToken) throw Error('BOOTSTRAP_CLAIM_UNCONFIRMED');
+  return {id:previous.id,leaseId,ownerToken};
 }
+async function releaseFreeBootstrap(base44, claim) {
+  const entity = base44.asServiceRole.entities.OperationLock;
+  const result = await entity.updateMany({
+    ...BOOTSTRAP_ADMISSION_SCOPE,id:claim.id,status:'ACTIVE',
+    lease_id:claim.leaseId,locked_by:claim.ownerToken,
+  },{$set:{status:'RELEASED',released_at:new Date().toISOString()}});
+  if (result?.updated !== 1) throw Error('BOOTSTRAP_RELEASE_UNCONFIRMED');
+}
+// Authority comes from the backend-owned UserAccount, not writable User flags.
 async function verifyFreeBootstrapMembership(base44, user, organization, account) {
   const fresh = await resolveIdentitySnapshot(base44, user);
   const matches = fresh?.activeMemberships || [];
@@ -370,13 +402,17 @@ Deno.serve(async (req) => {
       const currency = clean(input.currency, 16).toUpperCase();
       if (!name || !country || !currency) return jsonError('Nombre, pais y moneda son requeridos', 400);
 
+      let bootstrapClaim = null;
       if (isolatedPreview) {
-        if (!(await contextStep('BOOTSTRAP_DURABLE_CLAIM', () => claimFreeBootstrap(req, user)))) {
-          return jsonError('El alta ya se inició. Verifica tu cuenta antes de reintentar.',409,'BOOTSTRAP_REVIEW_REQUIRED');
+        bootstrapClaim = await contextStep('BOOTSTRAP_DURABLE_CLAIM', () => claimFreeBootstrap(base44,user));
+        if (!bootstrapClaim) {
+          return jsonError('El alta ya se inició o requiere revisión. Verifica tu cuenta antes de reintentar.',409,'BOOTSTRAP_REVIEW_REQUIRED');
         }
         // Membership may have arrived between the first snapshot and claim.
         const afterClaim = await resolveIdentitySnapshot(base44, user);
         if (!afterClaim.ok || afterClaim.isSuperAdmin || afterClaim.activeMemberships.length > 0 || afterClaim.pendingInvitations.length > 0) {
+          // No tenant write has occurred. Release only the exact acquired lease.
+          await contextStep('BOOTSTRAP_RELEASE_NO_EFFECT',()=>releaseFreeBootstrap(base44,bootstrapClaim));
           return jsonError('La identidad cambió durante el alta',409,'MEMBERSHIP_ALREADY_EXISTS');
         }
       }
@@ -409,6 +445,10 @@ Deno.serve(async (req) => {
         });
         if (isolatedPreview) {
           await contextStep('BOOTSTRAP_CANONICAL_READBACK', () => verifyFreeBootstrapMembership(base44, user, organization, account));
+          // Tenant creation is committed. A lost release response must never
+          // compensate/delete an otherwise verified tenant, nor auto-reopen admission.
+          try { await contextStep('BOOTSTRAP_RELEASE_CAS',()=>releaseFreeBootstrap(base44,bootstrapClaim)); }
+          catch { console.error('[identityGateway:bootstrap] ADMISSION_REVIEW_REQUIRED'); }
         } else {
           // Preserve the existing published flow until the isolated candidate is certified.
           await contextStep('BOOTSTRAP_BIND_USER', () => persistUserIdentity(base44, user.id, {

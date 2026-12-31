@@ -1,6 +1,5 @@
-// base44/functions/identityGateway/scripts/base44-function-sources/identityGateway/entry.ts
+// base44/functions/identityGateway/entry.ts
 import { createClientFromRequest } from "npm:@base44/sdk@0.8.41";
-import { createClientFromRequest as createActorClient } from "npm:@base44/sdk@0.8.77";
 
 // base44/functions/identityGateway/_shared/controlledPilotAuthority.ts
 function cleanId(value) {
@@ -940,7 +939,7 @@ async function resolveEffectiveEntitlement(base44, organization) {
   };
 }
 
-// base44/functions/identityGateway/scripts/base44-function-sources/identityGateway/entry.ts
+// base44/functions/identityGateway/entry.ts
 var ORG_ROLES = ["ORG_ADMIN", "BRANCH_ADMIN", "TECHNICIAN", "SALES", "INVENTORY", "CUSTOMER_SERVICE", "SUPPORT"];
 var ORG_UPDATE_FIELDS = /* @__PURE__ */ new Set([
   "name",
@@ -990,13 +989,52 @@ async function loadOrganizations(base44, ids) {
 async function persistUserIdentity(base44, userId, data) {
   return base44.asServiceRole.entities.User.update(userId, data);
 }
-async function claimFreeBootstrap(req, user) {
-  if (typeof user?.id !== "string" || !user.id) return false;
+var BOOTSTRAP_ADMISSION_SCOPE = Object.freeze({
+  organization_id: "TRP_PLATFORM_BOOTSTRAP_V1",
+  operation: "free_bootstrap_admission",
+  resource: "platform:free_bootstrap_v1"
+});
+async function claimFreeBootstrap(base44, user) {
+  if (typeof user?.id !== "string" || !user.id) return null;
+  const entity = base44.asServiceRole.entities.OperationLock;
+  const rows = await entity.filter(BOOTSTRAP_ADMISSION_SCOPE, "-created_date", 2);
+  if (rows?.length !== 1) return null;
+  const previous = rows[0];
+  if (previous.status !== "RELEASED" || !previous.id || !previous.lease_id || !previous.locked_by) return null;
+  const leaseId = crypto.randomUUID();
+  const ownerToken = crypto.randomUUID();
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(user.id));
-  const key = "trp-free-dev-v1-" + Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-  const actorClient = createActorClient(req);
-  const result = await actorClient.asServiceRole.actors.FreeBootstrapClaim(key).claim({});
-  return result?.granted === true;
+  const fingerprint = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  const result = await entity.updateMany({
+    ...BOOTSTRAP_ADMISSION_SCOPE,
+    id: previous.id,
+    status: "RELEASED",
+    lease_id: previous.lease_id,
+    locked_by: previous.locked_by
+  }, { $set: {
+    status: "ACTIVE",
+    lease_id: leaseId,
+    locked_by: ownerToken,
+    correlation_id: leaseId,
+    request_fingerprint: fingerprint,
+    locked_at: (/* @__PURE__ */ new Date()).toISOString(),
+    expires_at: "2099-12-31T23:59:59.000Z"
+  } });
+  if (result?.updated !== 1) return null;
+  const readback = await entity.filter(BOOTSTRAP_ADMISSION_SCOPE, "-created_date", 2);
+  if (readback?.length !== 1 || readback[0]?.id !== previous.id || readback[0]?.status !== "ACTIVE" || readback[0]?.lease_id !== leaseId || readback[0]?.locked_by !== ownerToken) throw Error("BOOTSTRAP_CLAIM_UNCONFIRMED");
+  return { id: previous.id, leaseId, ownerToken };
+}
+async function releaseFreeBootstrap(base44, claim) {
+  const entity = base44.asServiceRole.entities.OperationLock;
+  const result = await entity.updateMany({
+    ...BOOTSTRAP_ADMISSION_SCOPE,
+    id: claim.id,
+    status: "ACTIVE",
+    lease_id: claim.leaseId,
+    locked_by: claim.ownerToken
+  }, { $set: { status: "RELEASED", released_at: (/* @__PURE__ */ new Date()).toISOString() } });
+  if (result?.updated !== 1) throw Error("BOOTSTRAP_RELEASE_UNCONFIRMED");
 }
 async function verifyFreeBootstrapMembership(base44, user, organization, account) {
   const fresh = await resolveIdentitySnapshot(base44, user);
@@ -1238,12 +1276,15 @@ Deno.serve(async (req) => {
       const country = clean3(input.country, 120);
       const currency = clean3(input.currency, 16).toUpperCase();
       if (!name || !country || !currency) return jsonError("Nombre, pais y moneda son requeridos", 400);
+      let bootstrapClaim = null;
       if (isolatedPreview) {
-        if (!await contextStep("BOOTSTRAP_DURABLE_CLAIM", () => claimFreeBootstrap(req, user))) {
-          return jsonError("El alta ya se inici\xF3. Verifica tu cuenta antes de reintentar.", 409, "BOOTSTRAP_REVIEW_REQUIRED");
+        bootstrapClaim = await contextStep("BOOTSTRAP_DURABLE_CLAIM", () => claimFreeBootstrap(base44, user));
+        if (!bootstrapClaim) {
+          return jsonError("El alta ya se inici\xF3 o requiere revisi\xF3n. Verifica tu cuenta antes de reintentar.", 409, "BOOTSTRAP_REVIEW_REQUIRED");
         }
         const afterClaim = await resolveIdentitySnapshot(base44, user);
         if (!afterClaim.ok || afterClaim.isSuperAdmin || afterClaim.activeMemberships.length > 0 || afterClaim.pendingInvitations.length > 0) {
+          await contextStep("BOOTSTRAP_RELEASE_NO_EFFECT", () => releaseFreeBootstrap(base44, bootstrapClaim));
           return jsonError("La identidad cambi\xF3 durante el alta", 409, "MEMBERSHIP_ALREADY_EXISTS");
         }
       }
@@ -1283,6 +1324,11 @@ Deno.serve(async (req) => {
         });
         if (isolatedPreview) {
           await contextStep("BOOTSTRAP_CANONICAL_READBACK", () => verifyFreeBootstrapMembership(base44, user, organization, account));
+          try {
+            await contextStep("BOOTSTRAP_RELEASE_CAS", () => releaseFreeBootstrap(base44, bootstrapClaim));
+          } catch {
+            console.error("[identityGateway:bootstrap] ADMISSION_REVIEW_REQUIRED");
+          }
         } else {
           await contextStep("BOOTSTRAP_BIND_USER", () => persistUserIdentity(base44, user.id, {
             organization_id: organization.id,

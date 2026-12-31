@@ -55,4 +55,3 @@ test('canonical readback accepts exactly the new trusted owner and denies anothe
    await assert.rejects(()=>resolve(invalid)({},user,org,account),/BOOTSTRAP_CANONICAL_MEMBERSHIP_UNCONFIRMED/);
  }
 });
-

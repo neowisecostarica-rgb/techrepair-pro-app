@@ -24,4 +24,3 @@ export default class FreeBootstrapClaim extends Actor {
     }
   }
 }
-

@@ -1,5 +1,6 @@
-// base44/functions/identityGateway/entry.ts
+// base44/functions/identityGateway/scripts/base44-function-sources/identityGateway/entry.ts
 import { createClientFromRequest } from "npm:@base44/sdk@0.8.41";
+import { createClientFromRequest as createActorClient } from "npm:@base44/sdk@0.8.77";
 
 // base44/functions/identityGateway/_shared/controlledPilotAuthority.ts
 function cleanId(value) {
@@ -939,7 +940,7 @@ async function resolveEffectiveEntitlement(base44, organization) {
   };
 }
 
-// base44/functions/identityGateway/entry.ts
+// base44/functions/identityGateway/scripts/base44-function-sources/identityGateway/entry.ts
 var ORG_ROLES = ["ORG_ADMIN", "BRANCH_ADMIN", "TECHNICIAN", "SALES", "INVENTORY", "CUSTOMER_SERVICE", "SUPPORT"];
 var ORG_UPDATE_FIELDS = /* @__PURE__ */ new Set([
   "name",
@@ -988,6 +989,21 @@ async function loadOrganizations(base44, ids) {
 }
 async function persistUserIdentity(base44, userId, data) {
   return base44.asServiceRole.entities.User.update(userId, data);
+}
+async function claimFreeBootstrap(req, user) {
+  if (typeof user?.id !== "string" || !user.id) return false;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(user.id));
+  const key = "trp-free-dev-v1-" + Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  const actorClient = createActorClient(req);
+  const result = await actorClient.asServiceRole.actors.FreeBootstrapClaim(key).claim({});
+  return result?.granted === true;
+}
+async function verifyFreeBootstrapMembership(base44, user, organization, account) {
+  const fresh = await resolveIdentitySnapshot(base44, user);
+  const matches = fresh?.activeMemberships || [];
+  if (!fresh?.ok || fresh.isSuperAdmin || matches.length !== 1 || fresh.activeAccount?.id !== account.id || matches[0]?.user_id !== user.id || matches[0]?.organization_id !== organization.id || matches[0]?.role !== "ORG_ADMIN" || fresh.user?.organization_id !== organization.id) {
+    throw new Error("BOOTSTRAP_CANONICAL_MEMBERSHIP_UNCONFIRMED");
+  }
 }
 async function loadBackendUser(base44, userId) {
   const users = await base44.asServiceRole.entities.User.filter({ id: userId }, "-created_date", 1);
@@ -1207,14 +1223,30 @@ Deno.serve(async (req) => {
     if (action === "bootstrapOrganization") {
       if (await hasPlatformAuthority()) return jsonError("Superadmin debe usar adminCreateOrganization", 403);
       const identity = await resolveIdentitySnapshot(base44, user);
+      if (!identity.ok) return jsonError("No se pudo verificar la identidad", 403, "IDENTITY_UNCONFIRMED");
       if (identity.activeMemberships.length > 0 || identity.pendingInvitations.length > 0) {
         return jsonError("La cuenta ya tiene una membresia o invitacion", 409, "MEMBERSHIP_ALREADY_EXISTS");
+      }
+      const dataEnv = req.headers.get("X-Data-Env");
+      const functionsVersion = req.headers.get("Base44-Functions-Version");
+      const isolatedPreview = dataEnv === "dev" && functionsVersion === "preview";
+      if (dataEnv === "dev" && !isolatedPreview) {
+        return jsonError("No se pudo verificar el entorno de prueba", 409, "BOOTSTRAP_TEST_ENV_UNCONFIRMED");
       }
       const input = body.organization || {};
       const name = clean3(input.name, 240);
       const country = clean3(input.country, 120);
       const currency = clean3(input.currency, 16).toUpperCase();
       if (!name || !country || !currency) return jsonError("Nombre, pais y moneda son requeridos", 400);
+      if (isolatedPreview) {
+        if (!await contextStep("BOOTSTRAP_DURABLE_CLAIM", () => claimFreeBootstrap(req, user))) {
+          return jsonError("El alta ya se inici\xF3. Verifica tu cuenta antes de reintentar.", 409, "BOOTSTRAP_REVIEW_REQUIRED");
+        }
+        const afterClaim = await resolveIdentitySnapshot(base44, user);
+        if (!afterClaim.ok || afterClaim.isSuperAdmin || afterClaim.activeMemberships.length > 0 || afterClaim.pendingInvitations.length > 0) {
+          return jsonError("La identidad cambi\xF3 durante el alta", 409, "MEMBERSHIP_ALREADY_EXISTS");
+        }
+      }
       const created = [];
       try {
         const correlationId = clean3(body.correlation_id, 240) || crypto.randomUUID();
@@ -1249,13 +1281,17 @@ Deno.serve(async (req) => {
           principalClass: "HUMAN_MEMBER",
           correlationId
         });
-        await contextStep("BOOTSTRAP_BIND_USER", () => persistUserIdentity(base44, user.id, {
-          organization_id: organization.id,
-          impersonating_org_id: null,
-          impersonating_started_at: null,
-          impersonation_previous_organization_id: null,
-          is_super_admin: false
-        }));
+        if (isolatedPreview) {
+          await contextStep("BOOTSTRAP_CANONICAL_READBACK", () => verifyFreeBootstrapMembership(base44, user, organization, account));
+        } else {
+          await contextStep("BOOTSTRAP_BIND_USER", () => persistUserIdentity(base44, user.id, {
+            organization_id: organization.id,
+            impersonating_org_id: null,
+            impersonating_started_at: null,
+            impersonation_previous_organization_id: null,
+            is_super_admin: false
+          }));
+        }
         return Response.json({
           success: true,
           organization: sanitizeOrganization(finalized.organization),

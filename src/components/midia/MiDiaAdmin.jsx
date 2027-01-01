@@ -1,4 +1,5 @@
 import { useI18n } from '@/i18n';
+import {formatNominalAmount} from '@/components/finanzas/financialReadConfirmation';
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
@@ -26,7 +27,7 @@ import { createPageUrl } from '../../utils';
 import { Link } from 'react-router-dom';
 
 export default function MiDiaAdmin({ user, effectiveOrgId, effectiveRole }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const {userAccount}=useAuthContext();
   const scope=[effectiveOrgId,user?.id,userAccount?.id,effectiveRole,userAccount?.branch_id];
   const scopeReady=!!effectiveOrgId&&!!user?.id&&(effectiveRole!=='BRANCH_ADMIN'||!!userAccount?.branch_id);
@@ -405,6 +406,7 @@ export default function MiDiaAdmin({ user, effectiveOrgId, effectiveRole }) {
           <CardTitle className="text-lg text-slate-800">
             Registro de Ventas del Día
           </CardTitle>
+          <p className="text-xs text-slate-500">{t('ops.nominalAmountsUnverified','Importes nominales; moneda por documento no certificada.')}</p>
         </CardHeader>
         <CardContent>
           {ventasHoy.length > 0 ? (
@@ -414,7 +416,7 @@ export default function MiDiaAdmin({ user, effectiveOrgId, effectiveRole }) {
                   <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer">
                     <div>
                       <p className="font-medium text-slate-900">
-                        ${venta.total?.toFixed(2) || '0.00'}
+                        {formatNominalAmount(venta.total,locale)}
                       </p>
                       <p className="text-sm text-slate-500">
                         {format(new Date(venta.created_date), 'HH:mm')}

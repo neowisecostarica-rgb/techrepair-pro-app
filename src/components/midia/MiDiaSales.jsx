@@ -3,7 +3,7 @@ import { useI18n } from '@/i18n';
 import { useQuery } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
 import {readWorkshopRows} from '@/api/workshopRead';
-import {confirmPersonalSales} from '@/components/finanzas/financialReadConfirmation';
+import {confirmPersonalSales,formatNominalAmount} from '@/components/finanzas/financialReadConfirmation';
 import {useAuthContext} from '@/components/contexts/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -22,7 +22,7 @@ import { Link } from 'react-router-dom';
 import { crmQueryKeys, invokeCrm } from '@/api/crm';
 
 export default function MiDiaSales({ user, effectiveOrgId }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const {userAccount}=useAuthContext();
   const scope=[effectiveOrgId,user?.id,userAccount?.id,userAccount?.branch_id,'SALES'];
   const invoke=(name,payload)=>base44.functions.invoke(name,payload);
@@ -145,6 +145,7 @@ export default function MiDiaSales({ user, effectiveOrgId }) {
           <CardTitle className="text-lg text-slate-800">
             Propuestas en Espera de Respuesta
           </CardTitle>
+          <p className="text-xs text-slate-500">{t('ops.nominalAmountsUnverified','Importes nominales; moneda por documento no certificada.')}</p>
         </CardHeader>
         <CardContent>
           {quotesError ? (<p role="alert" className="text-sm text-red-700">No se pudieron consultar las cotizaciones. Abrí Cotizaciones para reintentar.</p>) : quotesLoading ? (<p className="text-sm text-slate-500">Consultando datos…</p>) : cotizacionesPendientesSales.length > 0 ? (
@@ -154,7 +155,7 @@ export default function MiDiaSales({ user, effectiveOrgId }) {
                   <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer">
                     <div>
                       <p className="font-medium text-slate-900">
-                        ₡{Number(cot.total || 0).toLocaleString('es-CR')}
+                        {formatNominalAmount(cot.total,locale)}
                       </p>
                       <p className="text-sm text-slate-500">
                         Vence: {cot.valida_hasta ? format(new Date(cot.valida_hasta), 'dd/MM/yyyy') : 'N/A'}
@@ -184,6 +185,7 @@ export default function MiDiaSales({ user, effectiveOrgId }) {
           <CardTitle className="text-lg text-slate-800">
             Registro de Ventas Personales
           </CardTitle>
+          <p className="text-xs text-slate-500">{t('ops.nominalAmountsUnverified','Importes nominales; moneda por documento no certificada.')}</p>
         </CardHeader>
         <CardContent>
           {salesError ? (<p role="alert" className="text-sm text-red-700">No se pudieron consultar las ventas. Abrí Caja y Cobros para reintentar.</p>) : salesLoading ? (<p className="text-sm text-slate-500">Consultando datos…</p>) : ventasPropias.length > 0 ? (
@@ -192,7 +194,7 @@ export default function MiDiaSales({ user, effectiveOrgId }) {
                 <div key={venta.id} className="flex items-center justify-between p-3 bg-emerald-50 rounded-lg">
                   <div>
                     <p className="font-medium text-slate-900">
-                      ₡{Number(venta.total || 0).toLocaleString('es-CR')}
+                      {formatNominalAmount(venta.total,locale)}
                     </p>
                     <p className="text-sm text-slate-500">
                       {format(new Date(venta.created_date), 'HH:mm')}

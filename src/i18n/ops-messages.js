@@ -4,6 +4,7 @@
 export const opsMessages = {
   es: {
     ops: {
+      nominalAmountsUnverified: 'Importes nominales; moneda por documento no certificada.',
       sessionValid: 'Sesión válida · Servicio de identidad no disponible',
       authError: 'Error de Autenticación',
       selectOrg: 'Selecciona una organización',
@@ -110,6 +111,7 @@ export const opsMessages = {
   },
   en: {
     ops: {
+      nominalAmountsUnverified: 'Nominal amounts; currency per document is not verified.',
       sessionValid: 'Valid session · Identity service unavailable',
       authError: 'Authentication Error',
       selectOrg: 'Select an organization',
@@ -216,6 +218,7 @@ export const opsMessages = {
   },
   pt: {
     ops: {
+      nominalAmountsUnverified: 'Valores nominais; moeda por documento não verificada.',
       sessionValid: 'Sessão válida · Serviço de identidade indisponível',
       authError: 'Erro de Autenticação',
       selectOrg: 'Selecione uma organização',
@@ -322,6 +325,7 @@ export const opsMessages = {
   },
   fr: {
     ops: {
+      nominalAmountsUnverified: 'Montants nominaux ; devise par document non vérifiée.',
       sessionValid: 'Session valide · Service d\'identité indisponible',
       authError: 'Erreur d\'Authentification',
       selectOrg: 'Sélectionnez une organisation',
@@ -428,6 +432,7 @@ export const opsMessages = {
   },
   no: {
     ops: {
+      nominalAmountsUnverified: 'Nominelle beløp; valuta per dokument er ikke bekreftet.',
       sessionValid: 'Gyldig økt · Identitetstjeneste utilgjengelig',
       authError: 'Autentiseringsfeil',
       selectOrg: 'Velg en organisasjon',

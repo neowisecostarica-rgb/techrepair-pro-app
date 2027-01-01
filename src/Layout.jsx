@@ -22,6 +22,7 @@ import { MENU_ITEMS } from '@/config/menuConfig';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import LanguageSwitcher from '@/components/i18n/LanguageSwitcher';
 import GlobalSearch from '@/components/search/GlobalSearch';
+import UserGuideDialog from '@/components/UserGuideDialog';
 import useGlobalSearchShortcut from '@/components/search/useGlobalSearchShortcut';
 import { Search } from 'lucide-react';
 import { useI18n } from '@/i18n';
@@ -60,6 +61,7 @@ function WorkspaceHeader({ currentPageName, t, platform = false, onOpenMenu, ent
         </div>
       </div>
       {!platform&&plan&&<div className="text-xs text-slate-600"><span className="font-semibold text-slate-900">{c.plan}: {plan.name}</span><span className="block">{c.pending}</span></div>}
+      {!platform && <UserGuideDialog locale={locale} />}
       <a href="/" className="inline-flex min-h-10 items-center rounded-full border border-[#e3ece9] bg-[#f6f9f8] px-4 text-xs font-semibold text-slate-700 transition-colors hover:border-teal-300 hover:text-teal-800">{t('website.nav.product', 'Producto TRP')} ↗</a>
     </header>
   );

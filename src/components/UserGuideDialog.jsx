@@ -1,0 +1,4 @@
+import UserGuide from "@/components/UserGuide";
+import {Dialog,DialogTrigger,DialogContent,DialogTitle,DialogDescription} from "@/components/ui/dialog";
+import {BookOpen} from "lucide-react";
+export default function UserGuideDialog({locale}){return <Dialog><DialogTrigger asChild><button type="button" className="inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-200 px-4 text-sm font-medium text-slate-800"><BookOpen size={16} aria-hidden="true"/>{locale==="es"?"Ayuda":"Help"}</button></DialogTrigger><DialogContent className="max-h-[85dvh] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto"><DialogTitle>{locale==="es"?"Centro de ayuda":"Help center"}</DialogTitle><DialogDescription>{locale==="es"?"Guías de operación":"Workspace guides"}</DialogDescription><UserGuide locale={locale} embedded/></DialogContent></Dialog>}

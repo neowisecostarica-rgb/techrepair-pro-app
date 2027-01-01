@@ -1,8 +1,13 @@
 // Nominal amounts only; no assertion about historical currency or settled cash.
+import {intlLocale} from "../../i18n/format.js";
 export function nominalCents(value){
  if(typeof value!=='number'||!Number.isFinite(value)||value<0)return null;
  const cents=Math.round(value*100);
  return Number.isSafeInteger(cents)&&Math.abs(value-cents/100)<1e-8?cents:null;
+}
+export function formatNominalAmount(value,locale="es"){
+ const cents=nominalCents(value);
+ return cents===null?"—":new Intl.NumberFormat(intlLocale(locale),{minimumFractionDigits:2,maximumFractionDigits:2}).format(cents/100);
 }
 export function invoiceBalance(invoice){
  const total=nominalCents(invoice?.total_amount),paid=nominalCents(invoice?.paid_amount??0);
